@@ -212,7 +212,6 @@ impl IbkrClient {
         let stream_ctl = stream.try_clone()?;
 
         write_raw(&mut stream, &encode::start_api(endpoint.client_id)?)?;
-        write_raw(&mut stream, &encode::req_market_data_type(3)?)?;
 
         let shared = Arc::new(SharedState {
             server_version: handshake.server_version,
@@ -242,6 +241,8 @@ impl IbkrClient {
         };
 
         client.wait_until_ready(timeout)?;
+        // IB Gateway refuses API messages arriving before `startApi` is accepted.
+        client.send_frame(&encode::req_market_data_type(3)?)?;
         Ok(client)
     }
 

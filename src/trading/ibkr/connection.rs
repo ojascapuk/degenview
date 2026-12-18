@@ -97,14 +97,20 @@ impl Connection for IbkrConnection {
     fn balances(&self) -> Result<Vec<Balance>> {
         let account = self.primary_account();
         let summary = self.client.account_summary().map_err(map_net_error)?;
-        let cash = summary
+        let cash_row = summary
             .iter()
-            .find(|row| row.tag == "TotalCashValue" || row.tag == "SettledCash")
+            .find(|row| row.tag == "TotalCashValue" || row.tag == "SettledCash");
+        let cash = cash_row
             .and_then(|row| parse_decimal(&row.value))
             .unwrap_or_default();
+        let cash_currency = cash_row
+            .map(|row| row.currency.trim())
+            .filter(|currency| !currency.is_empty())
+            .map(str::to_ascii_uppercase)
+            .unwrap_or_else(|| "USD".to_owned());
         let mut out = vec![Balance {
             account: account.clone(),
-            asset: "USD".to_owned(),
+            asset: cash_currency,
             available: cash,
             held: degenview_brokers::Decimal::ZERO,
         }];

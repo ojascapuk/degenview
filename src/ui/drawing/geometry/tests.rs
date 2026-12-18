@@ -418,6 +418,127 @@ fn a_dense_self_intersecting_polygon_terminates() {
 }
 
 #[test]
+fn fill_handles_close_y_vertices_and_stepped_volume_profiles() {
+    // Regression: vertices separated by less than 1e-4 must not merge in `ys` and break edges.
+    let close_y = [
+        p(0.0, 100.0),
+        p(40.0, 100.0),
+        p(40.0, 100.00008),
+        p(20.0, 100.00008),
+        p(20.0, 110.0),
+        p(0.0, 110.0),
+    ];
+    let traps = fill_trapezoids(&close_y, FillRule::EvenOdd);
+    assert!(close(trapezoid_area(&traps), 200.0, 0.1), "{traps:?}");
+
+    // Multi-peak stepped concave volume profile (including equal-width adjacent rows and a
+    // zero-width trough touching the baseline).
+    let rows: &[(f32, f32)] = &[
+        (0.0, 35.0),
+        (10.0, 80.0),
+        (20.0, 80.0), // equal width to prior row
+        (30.0, 20.0),
+        (40.0, 0.0), // zero-width valley touching baseline
+        (50.0, 15.0),
+        (60.0, 110.0),
+        (70.0, 65.0),
+        (80.0, 25.0),
+    ];
+    let row_height = 10.0;
+    let baseline = 50.0;
+    let mut profile = Vec::new();
+    for &(dy, width) in rows {
+        profile.push(p(baseline + width, dy));
+        profile.push(p(baseline + width, dy + row_height));
+    }
+    profile.push(p(baseline, rows.last().unwrap().0 + row_height));
+    profile.push(p(baseline, 0.0));
+
+    let expected_area: f32 = rows.iter().map(|&(_, width)| width * row_height).sum();
+
+    for rule in [FillRule::EvenOdd, FillRule::NonZero] {
+        for reversed in [false, true] {
+            let mut polygon = profile.clone();
+            if reversed {
+                polygon.reverse();
+            }
+            let trapezoids = fill_trapezoids(&polygon, rule);
+            let area = trapezoid_area(&trapezoids);
+            assert!(
+                close(area, expected_area, 0.1),
+                "{rule:?} reversed={reversed}: got area {area}, expected {expected_area}"
+            );
+
+            let mesh = fill_mesh_with_rule(&polygon, Color32::WHITE, rule);
+            let triangles: Vec<[Pos2; 3]> = mesh
+                .indices
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .map(|tri| tri.map(|i| mesh.vertices[i as usize].pos))
+                .collect();
+
+            // Inside each non-zero bar: covered by exactly 1 triangle (no double-blending).
+            for &(dy, width) in rows {
+                let y = dy + row_height * 0.5;
+                if width > 2.0 {
+                    let inside = p(baseline + width * 0.5, y);
+                    let hits = triangles
+                        .iter()
+                        .filter(|tri| polygon_contains(&tri[..], inside))
+                        .count();
+                    assert_eq!(
+                        hits, 1,
+                        "{rule:?} reversed={reversed}: interior {inside:?} hit {hits} triangles"
+                    );
+                }
+                // Past the right edge of this bar (concave valley): covered by 0 triangles.
+                let outside = p(baseline + width + 5.0, y);
+                let hits = triangles
+                    .iter()
+                    .filter(|tri| polygon_contains(&tri[..], outside))
+                    .count();
+                assert_eq!(
+                    hits, 0,
+                    "{rule:?} reversed={reversed}: valley {outside:?} hit {hits} triangles"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn nonzero_and_evenodd_rules_differ_in_star_centre() {
+    let star: Vec<Pos2> = (0..5)
+        .map(|i| {
+            let angle = TAU * (i * 2) as f32 / 5.0 - PI / 2.0;
+            p(100.0 * angle.cos(), 100.0 * angle.sin())
+        })
+        .collect();
+    let mesh_nonzero = fill_nonzero_mesh(&star, Color32::BLUE);
+    let inside_nonzero = mesh_nonzero.indices.as_chunks::<3>().0.iter().any(|tri| {
+        let corners = tri.map(|i| mesh_nonzero.vertices[i as usize].pos);
+        polygon_contains(&corners, p(0.0, 0.0))
+    });
+    assert!(inside_nonzero, "NonZero fills the pentagram's core");
+
+    let mesh_evenodd = fill_mesh(&star, Color32::BLUE);
+    let inside_evenodd = mesh_evenodd.indices.as_chunks::<3>().0.iter().any(|tri| {
+        let corners = tri.map(|i| mesh_evenodd.vertices[i as usize].pos);
+        polygon_contains(&corners, p(0.0, 0.0))
+    });
+    assert!(!inside_evenodd, "EvenOdd leaves the pentagram's core empty");
+
+    // Simple concave polygon & bow-tie match under both rules.
+    let bow = [p(0.0, 0.0), p(20.0, 20.0), p(20.0, 0.0), p(0.0, 20.0)];
+    assert!(close(
+        trapezoid_area(&fill_trapezoids(&bow, FillRule::NonZero)),
+        200.0,
+        0.5
+    ));
+}
+
+#[test]
 fn clipping_cuts_a_segment_to_the_rectangle() {
     let rect = Rect::from_min_max(p(0.0, 0.0), p(100.0, 100.0));
     let (a, b) = clip_segment(p(-50.0, 50.0), p(150.0, 50.0), rect).unwrap();

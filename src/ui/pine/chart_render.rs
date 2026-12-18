@@ -9,14 +9,15 @@
 //! with the candles; drawing objects carry absolute `bar_index` coordinates.
 //!
 //! Filled shapes are triangle meshes (egui's polygon fill assumes convex shapes): quad strips for
-//! fills and areas, and a fan from the centroid for closed polylines, which is exact for convex and
-//! star-shaped outlines.
+//! fills and areas, and horizontal trapezoid meshes for closed polylines (exact for concave and
+//! self-intersecting outlines).
 
 use crate::model::chart::look::drawn_extremes;
 use crate::ui::chart::canvas;
 use crate::ui::chart::series::{
     WICK_WIDTH, candle_half_width, snap_candle, snap_column, snap_rows,
 };
+use crate::ui::drawing::geometry as geo;
 use crate::ui::pine::geometry::{
     self as geometry, LabelGlyph, LabelShape, arrowhead, arrowheads, band_triangles,
     block_font_size, box_text_placement, candle_index_for_bar, dash_pattern, extended_box,
@@ -164,28 +165,6 @@ fn triangle(mesh: &mut Mesh, corners: [Pos2; 3], color: Color32) {
     mesh.vertices
         .extend(corners.map(|corner| vertex(corner, color)));
     mesh.indices.extend([base, base + 1, base + 2]);
-}
-
-/// A polygon filled as a fan from its centroid.
-fn fan(mesh: &mut Mesh, points: &[Pos2], color: Color32) {
-    if points.len() < 3 {
-        return;
-    }
-    let count = points.len() as f32;
-    let centre = Pos2::new(
-        points.iter().map(|p| p.x).sum::<f32>() / count,
-        points.iter().map(|p| p.y).sum::<f32>() / count,
-    );
-    let base = mesh.vertices.len() as u32;
-    mesh.vertices.push(vertex(centre, color));
-    for point in points {
-        mesh.vertices.push(vertex(*point, color));
-    }
-    for index in 0..points.len() as u32 {
-        let next = (index + 1) % points.len() as u32;
-        mesh.indices
-            .extend([base, base + 1 + index, base + 1 + next]);
-    }
 }
 
 fn paint_mesh(painter: &Painter, mesh: Mesh) {
@@ -970,15 +949,20 @@ impl PineLayer<'_> {
                 .map(|point| self.point_bar(point.index, point.price))
                 .collect();
             let mut path = polyline_points(&locations, polyline.curved, polyline.closed);
+            if path.is_empty() || !geo::all_finite(&path) {
+                continue;
+            }
+            let bounds = Rect::from_points(&path);
+            if !bounds.intersects(painter.clip_rect().expand(polyline.width as f32)) {
+                continue;
+            }
             if filled
                 && polyline.closed
-                && let Some(fill) = polyline.fill_color
+                && let Some(fill) = polyline.fill_color.filter(|color| is_visible(*color))
             {
-                let mut mesh = Mesh::default();
-                fan(&mut mesh, &path, rgba(fill));
-                paint_mesh(painter, mesh);
+                paint_mesh(painter, geo::fill_nonzero_mesh(&path, rgba(fill)));
             }
-            let Some(color) = polyline.line_color else {
+            let Some(color) = polyline.line_color.filter(|color| is_visible(*color)) else {
                 continue;
             };
             if polyline.width == 0 {
@@ -1815,8 +1799,8 @@ mod tests {
     use super::*;
     use degenview_pine::outputs::{
         BoxOutput, ColorOutput, FillOutput, HorizontalLine, LabelOutput, LabelStyle, LineExtend,
-        LineOutput, LineStyle, LinefillOutput, MarkerKind, MarkerOutput, Size, TableCell,
-        TablePosition, TextAlign, YLocation,
+        LineOutput, LineStyle, LinefillOutput, MarkerKind, MarkerOutput, PolylineOutput,
+        PolylinePoint, Size, TableCell, TablePosition, TextAlign, YLocation,
     };
 
     fn candles(count: usize) -> Vec<Kline> {
@@ -4060,5 +4044,189 @@ mod tests {
             body.max.y < anchor.y - 1.0,
             "the body ends above the pointer: {body:?}"
         );
+    }
+
+    fn count_triangle_hits(mesh: &Mesh, point: Pos2) -> usize {
+        mesh.indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .filter(|tri| {
+                let corners = tri.map(|i| mesh.vertices[i as usize].pos);
+                geo::polygon_contains(&corners, point)
+            })
+            .count()
+    }
+
+    #[test]
+    fn closed_stepped_volume_profile_polylines_fill_concave_bars_without_overlap() {
+        let candles = candles(10);
+        let (x, y) = (x_of as fn(i64) -> f32, y_of as fn(f64) -> f32);
+        // Double-peaked stepped volume profile anchored at bar 0 (`x = 10`):
+        // top peak around price 185 (bar 7, x=150), deep concave valley at 155 (bar 1, x=30),
+        // second peak at 125 (bar 6, x=130).
+        let profile_pts = vec![
+            PolylinePoint { index: 0, price: 195.0 },
+            PolylinePoint { index: 3, price: 195.0 },
+            PolylinePoint { index: 3, price: 190.0 },
+            PolylinePoint { index: 7, price: 190.0 },
+            PolylinePoint { index: 7, price: 175.0 },
+            PolylinePoint { index: 2, price: 175.0 },
+            PolylinePoint { index: 2, price: 165.0 },
+            PolylinePoint { index: 1, price: 165.0 },
+            PolylinePoint { index: 1, price: 145.0 },
+            PolylinePoint { index: 6, price: 145.0 },
+            PolylinePoint { index: 6, price: 120.0 },
+            PolylinePoint { index: 3, price: 120.0 },
+            PolylinePoint { index: 3, price: 105.0 },
+            PolylinePoint { index: 0, price: 105.0 },
+        ];
+        // Second narrower buy-volume profile inside it (semi-transparent).
+        let buy_pts = vec![
+            PolylinePoint { index: 0, price: 195.0 },
+            PolylinePoint { index: 2, price: 195.0 },
+            PolylinePoint { index: 2, price: 175.0 },
+            PolylinePoint { index: 1, price: 175.0 },
+            PolylinePoint { index: 1, price: 145.0 },
+            PolylinePoint { index: 4, price: 145.0 },
+            PolylinePoint { index: 4, price: 120.0 },
+            PolylinePoint { index: 0, price: 120.0 },
+        ];
+        let poly = |id: usize, points: Vec<PolylinePoint>, fill: Option<u32>, line: Option<u32>| {
+            PolylineOutput {
+                id,
+                points,
+                closed: true,
+                line_color: line,
+                fill_color: fill,
+                style: LineStyle::Solid,
+                width: 1,
+                curved: false,
+                time_anchored: false,
+                force_overlay: false,
+            }
+        };
+
+        let mut output = empty();
+        output.bar_count = candles.len();
+        output.polylines.push(poly(1, profile_pts.clone(), Some(0x2196_F380), None));
+        output.polylines.push(poly(2, buy_pts, Some(0xFFC1_0780), None));
+        let layer = layer(&output, &candles, &x, &y);
+        let shapes = shapes_of(|painter| layer.draw_polylines(painter, true));
+
+        let meshes: Vec<&Mesh> = shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                Shape::Mesh(mesh) => Some(&**mesh),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(meshes.len(), 2, "both closed profiles emit a fill mesh");
+
+        let total_mesh = meshes[0];
+        // Interior points of both peaks and the spine are covered by exactly 1 triangle (no
+        // double-blending from fan triangles).
+        for (bar, price) in [(6, 182.0), (5, 132.0), (2, 112.0)] {
+            let pt = Pos2::new(x_of(bar), y_of(price));
+            assert_eq!(
+                count_triangle_hits(total_mesh, pt),
+                1,
+                "interior bar {bar} price {price} ({pt:?}) should be hit once"
+            );
+        }
+        // Concave valley between peaks (and specifically the arithmetic centroid of vertices) must
+        // stay unfilled.
+        let screen_pts: Vec<Pos2> = profile_pts
+            .iter()
+            .map(|p| Pos2::new(x_of(p.index), y_of(p.price)))
+            .collect();
+        let centroid = Pos2::new(
+            screen_pts.iter().map(|p| p.x).sum::<f32>() / screen_pts.len() as f32,
+            screen_pts.iter().map(|p| p.y).sum::<f32>() / screen_pts.len() as f32,
+        );
+        assert_eq!(
+            count_triangle_hits(total_mesh, centroid),
+            0,
+            "arithmetic centroid {centroid:?} in concave valley must not be filled"
+        );
+        for (bar, price) in [(3, 155.0), (5, 155.0), (5, 192.0), (5, 112.0)] {
+            let pt = Pos2::new(x_of(bar), y_of(price));
+            assert_eq!(
+                count_triangle_hits(total_mesh, pt),
+                0,
+                "concave exterior bar {bar} price {price} ({pt:?}) must not be filled"
+            );
+        }
+    }
+
+    #[test]
+    fn curved_closed_concave_polyline_and_invisible_or_offscreen_polylines() {
+        let candles = candles(10);
+        let (x, y) = (x_of as fn(i64) -> f32, y_of as fn(f64) -> f32);
+        let mut output = empty();
+        output.bar_count = candles.len();
+        // L-shaped closed curved polyline: arm + notch.
+        output.polylines.push(PolylineOutput {
+            id: 1,
+            points: vec![
+                PolylinePoint { index: 1, price: 190.0 },
+                PolylinePoint { index: 7, price: 190.0 },
+                PolylinePoint { index: 7, price: 165.0 },
+                PolylinePoint { index: 3, price: 165.0 },
+                PolylinePoint { index: 3, price: 110.0 },
+                PolylinePoint { index: 1, price: 110.0 },
+            ],
+            closed: true,
+            line_color: None,
+            fill_color: Some(0x2196_F380),
+            style: LineStyle::Solid,
+            width: 1,
+            curved: true,
+            time_anchored: false,
+            force_overlay: false,
+        });
+        // Transparent fill should emit nothing.
+        output.polylines.push(PolylineOutput {
+            id: 2,
+            points: vec![
+                PolylinePoint { index: 1, price: 190.0 },
+                PolylinePoint { index: 4, price: 190.0 },
+                PolylinePoint { index: 4, price: 150.0 },
+            ],
+            closed: true,
+            line_color: Some(0x2196_F300),
+            fill_color: Some(0x2196_F300),
+            style: LineStyle::Solid,
+            width: 1,
+            curved: false,
+            time_anchored: false,
+            force_overlay: false,
+        });
+        // Completely off-screen polyline should be culled.
+        output.polylines.push(PolylineOutput {
+            id: 3,
+            points: vec![
+                PolylinePoint { index: -50, price: 190.0 },
+                PolylinePoint { index: -40, price: 190.0 },
+                PolylinePoint { index: -40, price: 150.0 },
+            ],
+            closed: true,
+            line_color: Some(0xFFFF_FFFF),
+            fill_color: Some(0xFFFF_FFFF),
+            style: LineStyle::Solid,
+            width: 1,
+            curved: false,
+            time_anchored: false,
+            force_overlay: false,
+        });
+
+        let layer = layer(&output, &candles, &x, &y);
+        let shapes = shapes_of(|painter| layer.draw_polylines(&painter.with_clip_rect(layer.plot), true));
+        assert_eq!(shapes.len(), 1, "only visible curved fill emits a mesh: {shapes:?}");
+        let Shape::Mesh(mesh) = &shapes[0] else {
+            panic!("expected mesh, got {:?}", shapes[0]);
+        };
+        assert_eq!(count_triangle_hits(mesh, Pos2::new(x_of(2), y_of(150.0))), 1);
+        assert_eq!(count_triangle_hits(mesh, Pos2::new(x_of(6), y_of(130.0))), 0);
     }
 }

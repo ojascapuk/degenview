@@ -541,94 +541,183 @@ pub fn smooth(points: &[Pos2], passes: usize, limit: usize) -> Vec<Pos2> {
 
 // MARK: Polygon fill
 
+/// Which regions of a closed polygon count as inside its fill.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FillRule {
+    /// Parity of crossings (drawing tools: a pentagram's centre is a hole).
+    EvenOdd,
+    /// Non-zero winding count (HTML5 Canvas / TradingView Pine polylines).
+    NonZero,
+}
+
 /// A horizontal slice of a filled polygon: `[top-left, top-right, bottom-right, bottom-left]`.
 pub type Trapezoid = [Pos2; 4];
 
 struct Edge {
     top: Pos2,
     bottom: Pos2,
+    dir: i8,
 }
 
 impl Edge {
-    fn x_at(&self, y: f32) -> f32 {
-        let height = self.bottom.y - self.top.y;
-        if height <= f32::EPSILON {
-            return self.top.x;
+    fn x_at_f64(&self, y: f64) -> f64 {
+        let top_y = f64::from(self.top.y);
+        let bottom_y = f64::from(self.bottom.y);
+        let height = bottom_y - top_y;
+        if height <= 0.0 {
+            return f64::from(self.top.x);
         }
-        self.top.x + (self.bottom.x - self.top.x) * ((y - self.top.y) / height)
+        let t = ((y - top_y) / height).clamp(0.0, 1.0);
+        f64::from(self.top.x) + (f64::from(self.bottom.x) - f64::from(self.top.x)) * t
+    }
+
+    fn x_at(&self, y: f32) -> f32 {
+        self.x_at_f64(f64::from(y)) as f32
     }
 }
 
 /// The even-odd fill of a closed polygon as horizontal trapezoids. Exact for any polygon:
 /// concave, self-intersecting or with a hole made by overlapping loops. A band is split where
 /// two edges cross, so no trapezoid is bent. Empty for fewer than three finite points.
+#[cfg(test)]
 pub fn fill_even_odd(polygon: &[Pos2]) -> Vec<Trapezoid> {
+    fill_trapezoids(polygon, FillRule::EvenOdd)
+}
+
+/// A closed polygon filled according to `rule` as horizontal trapezoids. Exact for arbitrary
+/// concave and self-intersecting polygons.
+pub fn fill_trapezoids(polygon: &[Pos2], rule: FillRule) -> Vec<Trapezoid> {
     if polygon.len() < 3 || !all_finite(polygon) {
         return Vec::new();
     }
     let mut edges = Vec::with_capacity(polygon.len());
     let mut previous = polygon[polygon.len() - 1];
     for current in polygon {
-        if (current.y - previous.y).abs() > f32::EPSILON {
-            let (top, bottom) = if previous.y < current.y {
-                (previous, *current)
+        if current.y != previous.y {
+            let (top, bottom, dir) = if previous.y < current.y {
+                (previous, *current, 1)
             } else {
-                (*current, previous)
+                (*current, previous, -1)
             };
-            edges.push(Edge { top, bottom });
+            edges.push(Edge { top, bottom, dir });
         }
         previous = *current;
     }
     if edges.is_empty() {
         return Vec::new();
     }
-    let mut ys: Vec<f32> = polygon.iter().map(|point| point.y).collect();
+
+    let mut ys: Vec<f32> = Vec::with_capacity(edges.len() * 2);
+    for edge in &edges {
+        ys.push(edge.top.y);
+        ys.push(edge.bottom.y);
+    }
     ys.sort_by(f32::total_cmp);
-    ys.dedup_by(|a, b| (*a - *b).abs() < 1e-4);
+    ys.dedup();
+    edges.sort_by(|a, b| a.top.y.total_cmp(&b.top.y));
 
     let mut out = Vec::new();
+    let mut active_edges: Vec<usize> = Vec::new();
+    let mut next_edge = 0usize;
     let mut splits_left = 20_000usize;
-    let mut bands: Vec<(f32, f32)> = ys.windows(2).map(|pair| (pair[0], pair[1])).collect();
-    bands.reverse();
-    while let Some((y0, y1)) = bands.pop() {
-        if y1 - y0 < 1e-4 {
-            continue;
-        }
-        let ym = (y0 + y1) / 2.0;
-        let mut active: Vec<(f32, f32, f32)> = edges
-            .iter()
-            .filter(|edge| edge.top.y <= y0 + 1e-4 && edge.bottom.y >= y1 - 1e-4)
-            .map(|edge| (edge.x_at(ym), edge.x_at(y0), edge.x_at(y1)))
-            .collect();
-        active.sort_by(|a, b| a.0.total_cmp(&b.0));
-        // The first crossing is between neighbours: split the band there.
-        let crossing = active.windows(2).find_map(|pair| {
-            let (left, right) = (pair[0], pair[1]);
-            let gap0 = right.1 - left.1;
-            let gap1 = right.2 - left.2;
-            if gap0 * gap1 < 0.0 {
-                Some(y0 + (y1 - y0) * (gap0 / (gap0 - gap1)))
-            } else {
-                None
+    let mut sub_bands = Vec::new();
+    let mut active: Vec<(f64, f32, f32, i8)> = Vec::new();
+
+    for window in ys.windows(2) {
+        let (y0, y1) = (window[0], window[1]);
+        active_edges.retain(|&idx| edges[idx].bottom.y >= y1);
+        while next_edge < edges.len() && edges[next_edge].top.y <= y0 {
+            if edges[next_edge].bottom.y >= y1 {
+                active_edges.push(next_edge);
             }
-        });
-        if let Some(y) = crossing
-            && splits_left > 0
-            && y > y0 + 1e-3
-            && y < y1 - 1e-3
-        {
-            splits_left -= 1;
-            bands.push((y, y1));
-            bands.push((y0, y));
+            next_edge += 1;
+        }
+        if active_edges.len() < 2 || y1 - y0 < 1e-5 {
             continue;
         }
-        for pair in active.as_chunks::<2>().0 {
-            out.push([
-                pos2(pair[0].1, y0),
-                pos2(pair[1].1, y0),
-                pos2(pair[1].2, y1),
-                pos2(pair[0].2, y1),
-            ]);
+
+        sub_bands.clear();
+        sub_bands.push((y0, y1));
+        while let Some((sy0, sy1)) = sub_bands.pop() {
+            if sy1 - sy0 < 1e-5 {
+                continue;
+            }
+            let ym = 0.5 * (f64::from(sy0) + f64::from(sy1));
+            active.clear();
+            active.extend(active_edges.iter().map(|&idx| {
+                let edge = &edges[idx];
+                (
+                    edge.x_at_f64(ym),
+                    edge.x_at(sy0),
+                    edge.x_at(sy1),
+                    edge.dir,
+                )
+            }));
+            active.sort_by(|a, b| {
+                a.0.total_cmp(&b.0)
+                    .then_with(|| a.1.total_cmp(&b.1))
+                    .then_with(|| a.2.total_cmp(&b.2))
+            });
+
+            let crossing = active.windows(2).find_map(|pair| {
+                let (left, right) = (pair[0], pair[1]);
+                let gap0 = f64::from(right.1) - f64::from(left.1);
+                let gap1 = f64::from(right.2) - f64::from(left.2);
+                if gap0 * gap1 < 0.0 {
+                    let t = gap0 / (gap0 - gap1);
+                    Some((f64::from(sy0) + (f64::from(sy1) - f64::from(sy0)) * t) as f32)
+                } else {
+                    None
+                }
+            });
+            if let Some(y) = crossing
+                && splits_left > 0
+                && y > sy0 + 1e-4
+                && y < sy1 - 1e-4
+            {
+                splits_left -= 1;
+                sub_bands.push((y, sy1));
+                sub_bands.push((sy0, y));
+                continue;
+            }
+
+            let mut push_span = |(l0, l1): (f32, f32), (r0, r1): (f32, f32)| {
+                let (top_left, top_right) = (l0.min(r0), l0.max(r0));
+                let (bot_left, bot_right) = (l1.min(r1), l1.max(r1));
+                if top_right - top_left == 0.0 && bot_right - bot_left == 0.0 {
+                    return;
+                }
+                out.push([
+                    pos2(top_left, sy0),
+                    pos2(top_right, sy0),
+                    pos2(bot_right, sy1),
+                    pos2(bot_left, sy1),
+                ]);
+            };
+
+            match rule {
+                FillRule::EvenOdd => {
+                    for pair in active.as_chunks::<2>().0 {
+                        push_span((pair[0].1, pair[0].2), (pair[1].1, pair[1].2));
+                    }
+                }
+                FillRule::NonZero => {
+                    let mut winding = 0i32;
+                    let mut start: Option<(f32, f32)> = None;
+                    for &(_, x0, x1, dir) in &active {
+                        let prev = winding;
+                        winding += i32::from(dir);
+                        if prev == 0 && winding != 0 {
+                            start = Some((x0, x1));
+                        } else if prev != 0
+                            && winding == 0
+                            && let Some(left) = start.take()
+                        {
+                            push_span(left, (x0, x1));
+                        }
+                    }
+                }
+            }
         }
     }
     out
@@ -643,11 +732,21 @@ pub fn trapezoid_area(trapezoids: &[Trapezoid]) -> f32 {
         .sum()
 }
 
-/// A filled polygon as one mesh in one colour (no antialiasing: the outline is stroked over
-/// the fill's edge).
+/// A filled polygon as one mesh in one colour using [`FillRule::EvenOdd`] (no antialiasing:
+/// the outline is stroked over the fill's edge).
 pub fn fill_mesh(polygon: &[Pos2], color: Color32) -> Mesh {
+    fill_mesh_with_rule(polygon, color, FillRule::EvenOdd)
+}
+
+/// A filled polygon as one mesh in one colour using [`FillRule::NonZero`].
+pub fn fill_nonzero_mesh(polygon: &[Pos2], color: Color32) -> Mesh {
+    fill_mesh_with_rule(polygon, color, FillRule::NonZero)
+}
+
+/// A filled polygon as one mesh in one colour using `rule`.
+pub fn fill_mesh_with_rule(polygon: &[Pos2], color: Color32, rule: FillRule) -> Mesh {
     let mut mesh = Mesh::default();
-    for trapezoid in fill_even_odd(polygon) {
+    for trapezoid in fill_trapezoids(polygon, rule) {
         let base = mesh.vertices.len() as u32;
         for corner in trapezoid {
             mesh.colored_vertex(corner, color);

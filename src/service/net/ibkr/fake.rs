@@ -29,6 +29,8 @@ struct FakeOrder {
 pub struct FakeState {
     pub read_only: bool,
     pub pacing_error_on_history: bool,
+    pub premature_request: bool,
+    pub saw_market_data_type: bool,
     orders: BTreeMap<i32, FakeOrder>,
 }
 
@@ -107,6 +109,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<FakeState>>, stop: Arc<
         return;
     }
 
+    let mut api_ready = false;
     while !stop.load(Ordering::Acquire) {
         let payload = match read_frame(&mut stream) {
             Ok(p) => p,
@@ -123,11 +126,23 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<FakeState>>, stop: Arc<
         if fields.is_empty() {
             continue;
         }
+        if fields[0] != "71" && !api_ready {
+            lock(&state).premature_request = true;
+            continue;
+        }
         match fields[0] {
             // START_API
             "71" => {
+                // Simulate IB Gateway accepting `startApi` asynchronously so premature requests
+                // sent in the same burst as `START_API` are caught.
+                std::thread::sleep(std::time::Duration::from_millis(25));
                 send(&mut stream, &["9", "1", "100"]);
                 send(&mut stream, &["15", "1", "DU1234567"]);
+                api_ready = true;
+            }
+            // REQ_MARKET_DATA_TYPE
+            "59" => {
+                lock(&state).saw_market_data_type = true;
             }
             // REQ_MATCHING_SYMBOLS
             "81" => {

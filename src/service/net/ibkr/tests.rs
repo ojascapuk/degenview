@@ -35,6 +35,18 @@ fn connects_searches_reads_bars_quotes_and_trades_against_fake_gateway() {
     assert!(client.is_connected());
     assert_eq!(client.accounts(), ["DU1234567"]);
     assert_eq!(client.next_order_id(), 100);
+    std::thread::sleep(Duration::from_millis(30));
+    {
+        let state = degenview_market_core::lock::lock(&gw.state);
+        assert!(
+            !state.premature_request,
+            "client sent an API request before startApi was accepted"
+        );
+        assert!(
+            state.saw_market_data_type,
+            "client did not send REQ_MARKET_DATA_TYPE after handshake"
+        );
+    }
 
     let matches = client.matching_symbols("aapl").unwrap();
     assert_eq!(matches.len(), 1);
