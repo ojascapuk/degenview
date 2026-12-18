@@ -126,7 +126,10 @@ API keys (Alpaca, CoinMarketCap, AI providers), the snapshot providers' keys and
 through `keychain::webhook_secrets::platform`. On Linux that is `service::keychain::secret_service`, built on
 the `oo7` crate: the desktop's Secret Service (GNOME Keyring, KWallet) outside a sandbox, and inside
 a Flatpak an app-private keyring file opened with a key from the Secret portal (no extra
-permission). `oo7` is async and this crate keeps async runtimes in `src/mcp/`, so the calls run on
+permission). `oo7` stays pinned at `0.6` (`ashpd` 0.13 / `zbus` 5), because `oo7` 0.7 pulls in `zbus` 6,
+which dropped the Flatpak `xdg-dbus-proxy` (<= 0.1.5, shipped on Ubuntu 24.04 LTS) non-pipelining
+handshake workaround and fails with `Unexpected EOF during handshake`. `oo7` is async and this crate
+keeps async runtimes in `src/mcp/`, so the calls run on
 one worker thread with a private current-thread runtime.
 
 - The keyring opens on the first request; a failure to open (no Secret Service running) is

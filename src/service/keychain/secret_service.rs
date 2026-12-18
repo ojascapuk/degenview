@@ -493,4 +493,21 @@ mod tests {
         // The failure was believed, not retried for each of the four calls.
         assert_eq!(opens.load(Ordering::SeqCst), 1);
     }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "talks to the real desktop keyring / Secret portal"]
+    fn real_oo7_keyring_round_trip() {
+        let client = Client::spawn(Oo7Vault::open);
+        let item = ItemId {
+            service: "io.ojascapuk.degenview.test",
+            account: "flatpak-portal-smoke".to_owned(),
+        };
+        let _ = client.delete(item.clone());
+        client.write(item.clone(), "portal-ok").expect("write");
+        assert!(client.exists(item.clone()), "exists after write");
+        assert_eq!(client.read(item.clone()).as_deref(), Some("portal-ok"));
+        client.delete(item.clone()).expect("delete");
+        assert_eq!(client.read(item), None);
+    }
 }

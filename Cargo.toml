@@ -193,8 +193,11 @@ futures-util = { version = "0.3.34", default-features = false }
 rustls-native-certs = "0.8"
 
 # Secret storage on Linux (docs/flatpak.md): the Secret Service, or the Secret portal in a Flatpak.
+# Stay on oo7 0.6 (ashpd 0.13 / zbus 5): oo7 0.7 pulls in zbus 6, which dropped the Flatpak
+# xdg-dbus-proxy <= 0.1.5 non-pipelining handshake workaround and fails on Ubuntu 24.04 LTS with
+# "D-Bus handshake failed: Unexpected EOF during handshake".
 [target.'cfg(target_os = "linux")'.dependencies]
-oo7 = "0.7"
+oo7 = "0.6"
 # The XDG file chooser portal, which a Flatpak has no other way to reach a file through. No GTK:
 # `rfd` talks to the portal itself and loads libdbus when a dialog opens.
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
