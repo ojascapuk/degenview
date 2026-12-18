@@ -2,6 +2,7 @@ pub mod agent;
 mod current;
 pub mod dns;
 pub mod http;
+pub mod ibkr;
 pub mod multipart;
 pub mod proxy;
 pub(in crate::service) mod rate_limit;

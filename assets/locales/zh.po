@@ -25648,3 +25648,67 @@ msgstr "API Secret"
 #: src/ui/settings/broker_words.rs
 msgid "64 characters, from Bitvavo's API settings"
 msgstr "64 个字符，来自 Bitvavo 的 API 设置"
+
+#: src/ui/settings/broker_words.rs
+msgid "10 (must not clash with another API client)"
+msgstr "10（不得与其他 API 客户端冲突）"
+
+#: src/ui/settings/broker_words.rs
+msgid "127.0.0.1 (local machine only)"
+msgstr "127.0.0.1（仅限本机）"
+
+#: src/ui/settings/broker_words.rs
+msgid "4001 for IB Gateway Live, 7496 for TWS Live"
+msgstr "IB Gateway 实盘为 4001，TWS 实盘为 7496"
+
+#: src/ui/settings/broker_words.rs
+msgid "4002 for IB Gateway Paper, 7497 for TWS Paper"
+msgstr "IB Gateway 模拟为 4002，TWS 模拟为 7497"
+
+#: src/ui/settings/broker_words.rs
+msgid "Check the Socket port (4001/4002 for IB Gateway, 7496/7497 for TWS) and enter 127.0.0.1 and a Client ID below."
+msgstr "确认套接字端口（IB Gateway 为 4001/4002，TWS 为 7496/7497），并在下方输入 127.0.0.1 和客户端 ID。"
+
+#: src/ui/settings/broker_words.rs
+msgid "Client ID"
+msgstr "客户端 ID"
+
+#: src/ui/settings/broker_words.rs
+msgid "Connects locally over 127.0.0.1 to IB Gateway or TWS. DegenView never moves funds or initiates transfers."
+msgstr "通过 127.0.0.1 在本地连接 IB Gateway 或 TWS。DegenView 从不划转或发起资金转账。"
+
+#: src/ui/settings/broker_words.rs
+msgid "Connects locally over 127.0.0.1 to a paper IB Gateway or TWS session. Simulated money only."
+msgstr "通过 127.0.0.1 在本地连接 IB Gateway 或 TWS 模拟账户会话。仅限模拟资金。"
+
+#: src/ui/settings/broker_words.rs
+msgid "IB Gateway Live (4001)"
+msgstr "IB Gateway 实盘 (4001)"
+
+#: src/ui/settings/broker_words.rs
+msgid "IB Gateway Paper (4002)"
+msgstr "IB Gateway 模拟 (4002)"
+
+#: src/ui/settings/broker_words.rs
+msgid "Open Configure ▸ Settings ▸ API ▸ Settings and tick Enable ActiveX and Socket Clients."
+msgstr "打开 Configure ▸ Settings ▸ API ▸ Settings 并勾选 Enable ActiveX and Socket Clients。"
+
+#: src/ui/settings/broker_words.rs
+msgid "Open IB Gateway or Trader Workstation (TWS) on this computer and sign in."
+msgstr "在此电脑上打开 IB Gateway 或 Trader Workstation (TWS) 并登录。"
+
+#: src/ui/settings/broker_words.rs
+msgid "Socket port"
+msgstr "套接字端口"
+
+#: src/ui/settings/broker_words.rs
+msgid "TWS Live (7496)"
+msgstr "TWS 实盘 (7496)"
+
+#: src/ui/settings/broker_words.rs
+msgid "TWS Paper (7497)"
+msgstr "TWS 模拟 (7497)"
+
+#: src/ui/settings/broker_words.rs
+msgid "Untick Read-Only API if you want to place, edit or cancel orders from DegenView, and keep Allow connections from localhost only ticked."
+msgstr "如需从 DegenView 下单、改单或撤单，请取消勾选 Read-Only API，并保持勾选 Allow connections from localhost only。"

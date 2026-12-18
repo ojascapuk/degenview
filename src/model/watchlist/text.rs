@@ -428,7 +428,7 @@ fn instrument_from(token: &str, us_stocks: DataSource) -> Result<WatchlistInstru
         }
         DataSource::Yahoo if rest.starts_with('^') => stock_index(&rest),
         DataSource::Yahoo if rest.contains('=') => yahoo_contract(&rest),
-        DataSource::Alpaca | DataSource::Yahoo => stock(source, &rest),
+        DataSource::Alpaca | DataSource::Yahoo | DataSource::Ibkr => stock(source, &rest),
         DataSource::CoinGecko => {
             let id = rest.to_lowercase();
             let name = id

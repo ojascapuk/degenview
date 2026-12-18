@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-const APP_DIR: &str = "es.nico.degenview";
+const APP_DIR: &str = "io.ojascapuk.degenview";
 
 /// The app's data directory: `~/Library/Application Support` on macOS, `%APPDATA%` on Windows,
 /// `$XDG_DATA_HOME` (or `~/.local/share`) elsewhere.
@@ -83,7 +83,7 @@ mod tests {
         let mac = cache_dir_from(&env_of(&[("HOME", "/Users/a")]), true, false);
         assert_eq!(
             mac,
-            Some(PathBuf::from("/Users/a/Library/Caches/es.nico.degenview"))
+            Some(PathBuf::from("/Users/a/Library/Caches/io.ojascapuk.degenview"))
         );
         let windows = cache_dir_from(
             &env_of(&[("LOCALAPPDATA", "C:\\L"), ("APPDATA", "C:\\R")]),
@@ -94,7 +94,7 @@ mod tests {
             windows,
             Some(
                 PathBuf::from("C:\\L")
-                    .join("es.nico.degenview")
+                    .join("io.ojascapuk.degenview")
                     .join("Cache")
             )
         );
@@ -103,11 +103,11 @@ mod tests {
             false,
             false,
         );
-        assert_eq!(xdg, Some(PathBuf::from("/x/es.nico.degenview")));
+        assert_eq!(xdg, Some(PathBuf::from("/x/io.ojascapuk.degenview")));
         let home = cache_dir_from(&env_of(&[("HOME", "/home/a")]), false, false);
         assert_eq!(
             home,
-            Some(PathBuf::from("/home/a/.cache/es.nico.degenview"))
+            Some(PathBuf::from("/home/a/.cache/io.ojascapuk.degenview"))
         );
         assert_eq!(cache_dir_from(&env_of(&[]), false, false), None);
     }
@@ -125,6 +125,6 @@ mod tests {
             false,
             false,
         );
-        assert_eq!(empty, Some(PathBuf::from("/h/.cache/es.nico.degenview")));
+        assert_eq!(empty, Some(PathBuf::from("/h/.cache/io.ojascapuk.degenview")));
     }
 }

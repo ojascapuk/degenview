@@ -4,7 +4,7 @@ Guidance for AI coding agents working in this repository.
 
 ## Required reading
 
-Always read [Core guidance](docs/agent-guides/core.md), then every guide whose scenario matches:
+Always read [Core guidance](docs/agent-guides/core.md) and apply [Cost-aware local work](skills/cost-aware-local-work/SKILL.md) on every task (registered for workspace skill discovery in `.agents/skills.json`), then read every guide whose scenario matches:
 
 | Scenario | Read |
 | --- | --- |

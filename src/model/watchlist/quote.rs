@@ -49,6 +49,7 @@ impl ChangeBasis {
             | DataSource::Yahoo
             | DataSource::Vci
             | DataSource::Moex
+            | DataSource::Ibkr
             | DataSource::Biquote
             | DataSource::Formula
             | DataSource::Custom => Self::PreviousClose,
@@ -278,6 +279,7 @@ pub fn refresh_interval_secs(source: DataSource) -> u64 {
         | DataSource::Mexc
         | DataSource::Alpaca
         | DataSource::Yahoo
+        | DataSource::Ibkr
         | DataSource::Oanda
         | DataSource::Tiingo
         | DataSource::Biquote
@@ -342,6 +344,7 @@ pub fn maximum_age_secs(source: DataSource) -> i64 {
         | DataSource::Bitstamp
         | DataSource::Alpaca
         | DataSource::Yahoo
+        | DataSource::Ibkr
         | DataSource::Oanda
         | DataSource::Tiingo
         | DataSource::Biquote

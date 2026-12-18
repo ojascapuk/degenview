@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>es.nico.degenview</id>
+  <id>io.ojascapuk.degenview</id>
   <name>DegenView</name>
   <summary>Market dashboard with a local Pine Script engine</summary>
   <summary xml:lang="de">Markt-Dashboard mit lokaler Pine-Script-Engine</summary>
@@ -12,7 +12,7 @@
   <summary xml:lang="pl">Panel rynkowy z lokalnym silnikiem Pine Script</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-3.0-only</project_license>
-  <developer id="es.nico">
+  <developer id="io.ojascapuk">
     <name>DegenView</name>
   </developer>
   <description>
@@ -107,9 +107,9 @@
       <li xml:lang="pl">Opcjonalny lokalny serwer MCP, dzięki któremu asystenci AI mogą podglądać i obsługiwać aplikację</li>
     </ul>
   </description>
-  <launchable type="desktop-id">es.nico.degenview.desktop</launchable>
-  <url type="homepage">https://github.com/degenview/degenview</url>
-  <url type="bugtracker">https://github.com/degenview/degenview/issues</url>
+  <launchable type="desktop-id">io.ojascapuk.degenview.desktop</launchable>
+  <url type="homepage">https://github.com/ojascapuk/degenview</url>
+  <url type="bugtracker">https://github.com/ojascapuk/degenview/issues</url>
   <screenshots>
     <screenshot type="default">
       <caption>A candlestick chart with volume, RSI, EMA, a Pine overlay and a MACD pane</caption>
@@ -120,7 +120,7 @@
       <caption xml:lang="ru">Свечной график с объёмом, RSI, EMA, наложением Pine и панелью MACD</caption>
       <caption xml:lang="hi">वॉल्यूम, RSI, EMA, Pine ओवरले और MACD पैनल वाला कैंडलस्टिक चार्ट</caption>
       <caption xml:lang="pl">Wykres świecowy z wolumenem, RSI, EMA, nakładką Pine i panelem MACD</caption>
-      <image>https://raw.githubusercontent.com/degenview/degenview/main/assets/screenshots/hero.png</image>
+      <image>https://raw.githubusercontent.com/ojascapuk/degenview/main/assets/screenshots/hero.png</image>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>

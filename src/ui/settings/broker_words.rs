@@ -8,6 +8,7 @@
 //! of the old text.
 
 use crate::i18n::tr;
+use crate::trading::ibkr;
 use degenview_brokers::{CredentialField, Descriptor, FieldChoice};
 use degenview_brokers::{alpaca, binance, bitvavo, coinbase, kraken, okx};
 
@@ -124,6 +125,19 @@ pub fn setup_steps(descriptor: &Descriptor) -> Vec<String> {
                 "Use it to try the order ticket and its previews without a real account. Nothing here reaches your Coinbase account."
             ),
         ]
+    } else if descriptor.id == ibkr::ID || descriptor.id == ibkr::PAPER_ID {
+        vec![
+            tr!("Open IB Gateway or Trader Workstation (TWS) on this computer and sign in."),
+            tr!(
+                "Open Configure ▸ Settings ▸ API ▸ Settings and tick Enable ActiveX and Socket Clients."
+            ),
+            tr!(
+                "Untick Read-Only API if you want to place, edit or cancel orders from DegenView, and keep Allow connections from localhost only ticked."
+            ),
+            tr!(
+                "Check the Socket port (4001/4002 for IB Gateway, 7496/7497 for TWS) and enter 127.0.0.1 and a Client ID below."
+            ),
+        ]
     } else {
         descriptor.setup_steps.to_vec()
     };
@@ -160,6 +174,14 @@ pub fn permission_note(descriptor: &Descriptor) -> &'static str {
         tr!("Paper keys read and trade the paper account only. No real money is involved.")
     } else if descriptor.id == coinbase::SANDBOX_ID {
         tr!("No key is used, so there is nothing to grant. Press Connect.")
+    } else if descriptor.id == ibkr::ID {
+        tr!(
+            "Connects locally over 127.0.0.1 to IB Gateway or TWS. DegenView never moves funds or initiates transfers."
+        )
+    } else if descriptor.id == ibkr::PAPER_ID {
+        tr!(
+            "Connects locally over 127.0.0.1 to a paper IB Gateway or TWS session. Simulated money only."
+        )
     } else {
         descriptor.permission_note
     }
@@ -208,6 +230,14 @@ pub fn field_label(descriptor: &Descriptor, field: &CredentialField) -> &'static
         match field.key {
             alpaca::FIELD_KEY_ID => return tr!("API key ID"),
             alpaca::FIELD_SECRET_KEY => return tr!("Secret key"),
+            _ => {}
+        }
+    }
+    if descriptor.id == ibkr::ID || descriptor.id == ibkr::PAPER_ID {
+        match field.key {
+            ibkr::FIELD_PORT => return tr!("Socket port"),
+            ibkr::FIELD_HOST => return tr!("Host"),
+            ibkr::FIELD_CLIENT_ID => return tr!("Client ID"),
             _ => {}
         }
     }
@@ -261,6 +291,19 @@ pub fn field_hint(descriptor: &Descriptor, field: &CredentialField) -> &'static 
             _ => {}
         }
     }
+    if descriptor.id == ibkr::ID || descriptor.id == ibkr::PAPER_ID {
+        match field.key {
+            ibkr::FIELD_PORT if descriptor.id == ibkr::ID => {
+                return tr!("4001 for IB Gateway Live, 7496 for TWS Live");
+            }
+            ibkr::FIELD_PORT => {
+                return tr!("4002 for IB Gateway Paper, 7497 for TWS Paper");
+            }
+            ibkr::FIELD_HOST => return tr!("127.0.0.1 (local machine only)"),
+            ibkr::FIELD_CLIENT_ID => return tr!("10 (must not clash with another API client)"),
+            _ => {}
+        }
+    }
     field.hint
 }
 
@@ -279,6 +322,17 @@ pub fn choice_label(
             _ => {}
         }
     }
+    if (descriptor.id == ibkr::ID || descriptor.id == ibkr::PAPER_ID)
+        && field.key == ibkr::FIELD_PORT
+    {
+        match choice.value {
+            "4001" => return tr!("IB Gateway Live (4001)"),
+            "7496" => return tr!("TWS Live (7496)"),
+            "4002" => return tr!("IB Gateway Paper (4002)"),
+            "7497" => return tr!("TWS Paper (7497)"),
+            _ => {}
+        }
+    }
     choice.label
 }
 
@@ -288,7 +342,7 @@ mod tests {
     use crate::i18n::{Locale, with_locale};
     use degenview_brokers::FieldKind;
 
-    fn known() -> [&'static Descriptor; 8] {
+    fn known() -> [&'static Descriptor; 10] {
         [
             &coinbase::DESCRIPTOR,
             &coinbase::SANDBOX_DESCRIPTOR,
@@ -298,6 +352,8 @@ mod tests {
             &alpaca::DESCRIPTOR,
             &alpaca::PAPER_DESCRIPTOR,
             &bitvavo::DESCRIPTOR,
+            &ibkr::DESCRIPTOR,
+            &ibkr::PAPER_DESCRIPTOR,
         ]
     }
 

@@ -225,8 +225,16 @@ msgstr ""
 msgid "1 year"
 msgstr ""
 
+#: src/ui/settings/broker_words.rs
+msgid "10 (must not clash with another API client)"
+msgstr ""
+
 #: src/model/chart/time_format.rs
 msgid "12-hour"
+msgstr ""
+
+#: src/ui/settings/broker_words.rs
+msgid "127.0.0.1 (local machine only)"
 msgstr ""
 
 #: src/service/snapshot/providers/imgbb.rs
@@ -269,6 +277,14 @@ msgstr ""
 
 #: src/ui/chart/cmc_gauge.rs
 msgid "30D Range"
+msgstr ""
+
+#: src/ui/settings/broker_words.rs
+msgid "4001 for IB Gateway Live, 7496 for TWS Live"
+msgstr ""
+
+#: src/ui/settings/broker_words.rs
+msgid "4002 for IB Gateway Paper, 7497 for TWS Paper"
 msgstr ""
 
 #: src/ui/market_flow/flow.rs
@@ -2197,7 +2213,7 @@ msgstr ""
 msgid "Arcs background"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 msgid "Area"
 msgstr ""
 
@@ -2626,7 +2642,7 @@ msgstr ""
 msgid "Bar {time}"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 #: src/model/pattern/bars.rs
 #: src/ui/chart/card/crosshair.rs
 #: src/ui/chart/settings/style.rs
@@ -2685,7 +2701,7 @@ msgstr[1] ""
 msgid "Based on: {current}"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 msgid "Baseline"
 msgstr ""
 
@@ -3452,7 +3468,7 @@ msgstr ""
 msgid "Cancelling…"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 #: src/model/pattern/bars.rs
 #: src/ui/chart/card/crosshair.rs
 #: src/ui/chart/settings/style.rs
@@ -3813,6 +3829,12 @@ msgstr ""
 #: src/ui/settings/data_sources/sheet/database.rs
 #: src/ui/settings/data_sources/sheet/request.rs
 msgid "Check every (seconds)"
+msgstr ""
+
+#: src/ui/settings/broker_words.rs
+msgid ""
+"Check the Socket port (4001/4002 for IB Gateway, 7496/7497 for TWS) and enter "
+"127.0.0.1 and a Client ID below."
 msgstr ""
 
 #: src/model/labels.rs
@@ -4253,6 +4275,10 @@ msgid ""
 " and system colors."
 msgstr ""
 
+#: src/ui/settings/broker_words.rs
+msgid "Client ID"
+msgstr ""
+
 #: src/ui/settings/mcp/credentials.rs
 msgid "Client name, e.g. Claude Desktop"
 msgstr ""
@@ -4532,7 +4558,7 @@ msgstr ""
 msgid "Column naming the series"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 msgid "Columns"
 msgstr ""
 
@@ -4837,6 +4863,18 @@ msgstr[1] ""
 
 #: src/ui/settings/network/mod.rs
 msgid "Connects directly, whatever the system or the environment says."
+msgstr ""
+
+#: src/ui/settings/broker_words.rs
+msgid ""
+"Connects locally over 127.0.0.1 to IB Gateway or TWS. DegenView never moves "
+"funds or initiates transfers."
+msgstr ""
+
+#: src/ui/settings/broker_words.rs
+msgid ""
+"Connects locally over 127.0.0.1 to a paper IB Gateway or TWS session. "
+"Simulated money only."
 msgstr ""
 
 #: src/pine_studio/debug/panel/mod.rs
@@ -6012,7 +6050,7 @@ msgstr ""
 msgid "Dashboards"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 #: src/ui/drawing/properties/fib_pages.rs
 msgid "Dashed"
 msgstr ""
@@ -6832,7 +6870,7 @@ msgstr ""
 msgid "Dot"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 #: src/ui/drawing/properties/fib_pages.rs
 msgid "Dotted"
 msgstr ""
@@ -9098,7 +9136,7 @@ msgstr ""
 msgid "Gutter separator"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 msgid "HLC Area"
 msgstr ""
 
@@ -9164,7 +9202,7 @@ msgstr ""
 msgid "Height"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 #: src/ui/chart/card/crosshair.rs
 #: src/ui/pine/report.rs
 msgid "Heikin Ashi"
@@ -9323,8 +9361,8 @@ msgid ""
 "keyboard still work."
 msgstr ""
 
-#: src/bars/kind.rs
 #: src/model/chart/table.rs
+#: src/model/labels.rs
 #: src/ui/portfolio/statistics/range.rs
 #: src/ui/settings/data_sources/words.rs
 msgid "High"
@@ -9342,11 +9380,11 @@ msgstr ""
 msgid "High · {date}"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 msgid "High-Low Bars"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 msgid "High/Low"
 msgstr ""
 
@@ -9454,7 +9492,7 @@ msgid ""
 "Holdings, cost basis, P&L, allocation, and later history will be recalculated."
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 msgid "Hollow Candles"
 msgstr ""
 
@@ -9475,6 +9513,7 @@ msgstr ""
 msgid "Horizontal ray"
 msgstr ""
 
+#: src/ui/settings/broker_words.rs
 #: src/ui/settings/network/mod.rs
 msgid "Host"
 msgstr ""
@@ -9672,6 +9711,14 @@ msgstr ""
 
 #: src/ui/fundamentals/labels.rs
 msgid "H{part} '{year}"
+msgstr ""
+
+#: src/ui/settings/broker_words.rs
+msgid "IB Gateway Live (4001)"
+msgstr ""
+
+#: src/ui/settings/broker_words.rs
+msgid "IB Gateway Paper (4002)"
 msgstr ""
 
 #: src/ui/chart/object_tree/mod.rs
@@ -10236,7 +10283,7 @@ msgstr ""
 msgid "Journal"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 #: src/ui/chart/card/crosshair.rs
 #: src/ui/pine/report.rs
 msgid "Kagi"
@@ -10849,7 +10896,7 @@ msgstr ""
 msgid "Line - Open"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 #: src/ui/pine/report.rs
 msgid "Line Break"
 msgstr ""
@@ -10905,7 +10952,7 @@ msgstr ""
 msgid "Line width"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 msgid "Line with Markers"
 msgstr ""
 
@@ -11011,7 +11058,7 @@ msgstr ""
 msgid "Lines"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 msgid "Lines & Areas"
 msgstr ""
 
@@ -11419,8 +11466,8 @@ msgstr ""
 msgid "Lot size"
 msgstr ""
 
-#: src/bars/kind.rs
 #: src/model/chart/table.rs
+#: src/model/labels.rs
 #: src/ui/portfolio/statistics/range.rs
 #: src/ui/settings/data_sources/words.rs
 msgid "Low"
@@ -13859,8 +13906,19 @@ msgstr ""
 msgid "Open Chart"
 msgstr ""
 
+#: src/ui/settings/broker_words.rs
+msgid ""
+"Open Configure ▸ Settings ▸ API ▸ Settings and tick Enable ActiveX and "
+"Socket Clients."
+msgstr ""
+
 #: src/ui/watchlist/sidebar/modals.rs
 msgid "Open File…"
+msgstr ""
+
+#: src/ui/settings/broker_words.rs
+msgid ""
+"Open IB Gateway or Trader Workstation (TWS) on this computer and sign in."
 msgstr ""
 
 #: src/ui/tradingview/done.rs
@@ -14621,7 +14679,7 @@ msgstr ""
 msgid "Percent change"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 #: src/ui/chart/settings/style.rs
 msgid "Percent of price"
 msgstr ""
@@ -14887,7 +14945,7 @@ msgstr ""
 msgid "Plot a marker when the signal crosses"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 #: src/ui/chart/card/crosshair.rs
 #: src/ui/pine/report.rs
 msgid "Point & Figure"
@@ -15291,7 +15349,7 @@ msgstr ""
 msgid "Price {price}"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 msgid "Price-Based"
 msgstr ""
 
@@ -15612,7 +15670,7 @@ msgstr ""
 msgid "Random"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 #: src/ui/chart/settings/style.rs
 #: src/ui/pine/report.rs
 msgid "Range"
@@ -16424,7 +16482,7 @@ msgstr ""
 msgid "Rename…"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 #: src/ui/pine/report.rs
 msgid "Renko"
 msgstr ""
@@ -18715,7 +18773,11 @@ msgstr ""
 msgid "Snowman"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/ui/settings/broker_words.rs
+msgid "Socket port"
+msgstr ""
+
+#: src/model/labels.rs
 msgid "Solid"
 msgstr ""
 
@@ -18853,7 +18915,7 @@ msgstr ""
 msgid "Stale"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 msgid "Standard"
 msgstr ""
 
@@ -19042,7 +19104,7 @@ msgstr ""
 msgid "Step Forward (Shift–Right Arrow)"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 msgid "Step Line"
 msgstr ""
 
@@ -19510,6 +19572,14 @@ msgstr ""
 
 #: src/ui/fundamentals/labels.rs
 msgid "TTM"
+msgstr ""
+
+#: src/ui/settings/broker_words.rs
+msgid "TWS Live (7496)"
+msgstr ""
+
+#: src/ui/settings/broker_words.rs
+msgid "TWS Paper (7497)"
 msgstr ""
 
 #: src/ui/window/tab_bar/menu.rs
@@ -21543,12 +21613,12 @@ msgstr ""
 msgid "This market can't be held in a portfolio."
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 #: src/ui/chart/settings/indicators.rs
 msgid "This market has no volume at this timeframe"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 msgid "This market is drawn as a line"
 msgstr ""
 
@@ -21725,7 +21795,7 @@ msgid ""
 "Settings ▸ Snapshots."
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 msgid "This source reports no volume"
 msgstr ""
 
@@ -22174,7 +22244,7 @@ msgstr ""
 msgid "TradingView’s data couldn’t be read: {error}"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 msgid "Traditional"
 msgstr ""
 
@@ -22618,6 +22688,12 @@ msgstr ""
 
 #: src/ui/alert/center.rs
 msgid "Unsupported"
+msgstr ""
+
+#: src/ui/settings/broker_words.rs
+msgid ""
+"Untick Read-Only API if you want to place, edit or cancel orders from "
+"DegenView, and keep Allow connections from localhost only ticked."
 msgstr ""
 
 #: src/ui/alert/pine_editor.rs
@@ -23213,7 +23289,7 @@ msgstr ""
 msgid "Volume Bars"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 msgid "Volume Candles"
 msgstr ""
 
@@ -27139,7 +27215,7 @@ msgctxt "changed lines of the script"
 msgid "Change"
 msgstr ""
 
-#: src/bars/kind.rs
+#: src/model/labels.rs
 msgctxt "chart type"
 msgid "Line"
 msgstr ""
@@ -27536,14 +27612,14 @@ msgctxt "pre-market price tag"
 msgid "Pre"
 msgstr ""
 
-#: src/bars/kind.rs
 #: src/model/chart/table.rs
+#: src/model/labels.rs
 msgctxt "price"
 msgid "Close"
 msgstr ""
 
-#: src/bars/kind.rs
 #: src/model/chart/table.rs
+#: src/model/labels.rs
 msgctxt "price"
 msgid "Open"
 msgstr ""
@@ -27663,22 +27739,22 @@ msgctxt "select changes"
 msgid "None"
 msgstr ""
 
-#: src/bars/session_choice.rs
+#: src/model/labels.rs
 msgctxt "session button"
 msgid "23h"
 msgstr ""
 
-#: src/bars/session_choice.rs
+#: src/model/labels.rs
 msgctxt "session button"
 msgid "24h"
 msgstr ""
 
-#: src/bars/session_choice.rs
+#: src/model/labels.rs
 msgctxt "session button: extended trading hours"
 msgid "ETH"
 msgstr ""
 
-#: src/bars/session_choice.rs
+#: src/model/labels.rs
 msgctxt "session button: regular trading hours"
 msgid "RTH"
 msgstr ""
@@ -27744,22 +27820,22 @@ msgctxt "text or image size"
 msgid "Size"
 msgstr ""
 
-#: src/bars/session_choice.rs
+#: src/model/labels.rs
 msgctxt "trading session"
 msgid "23 hours"
 msgstr ""
 
-#: src/bars/session_choice.rs
+#: src/model/labels.rs
 msgctxt "trading session"
 msgid "24 hours"
 msgstr ""
 
-#: src/bars/session_choice.rs
+#: src/model/labels.rs
 msgctxt "trading session"
 msgid "Extended"
 msgstr ""
 
-#: src/bars/session_choice.rs
+#: src/model/labels.rs
 msgctxt "trading session"
 msgid "Regular"
 msgstr ""

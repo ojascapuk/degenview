@@ -1,0 +1,136 @@
+use std::time::Duration;
+
+use degenview_ibkr_wire::types::{Contract, OrderRequest};
+
+use super::fake::FakeGateway;
+use super::{GatewayEvent, IbkrClient, IbkrEndpoint, IbkrNetError, is_loopback_host};
+
+#[test]
+fn non_loopback_hosts_are_refused_before_connecting() {
+    assert!(is_loopback_host("127.0.0.1"));
+    assert!(is_loopback_host("localhost"));
+    assert!(is_loopback_host("::1"));
+    assert!(!is_loopback_host("192.168.1.50"));
+    assert!(!is_loopback_host("gateway.example.com"));
+
+    let err = IbkrClient::connect(
+        IbkrEndpoint {
+            host: "192.168.1.50".to_owned(),
+            port: 4002,
+            client_id: 1,
+        },
+        Duration::from_secs(1),
+    )
+    .err()
+    .expect("must refuse remote host");
+    assert!(matches!(err, IbkrNetError::NonLoopbackHost(_)));
+}
+
+#[test]
+fn connects_searches_reads_bars_quotes_and_trades_against_fake_gateway() {
+    let gw = FakeGateway::start();
+    let client = IbkrClient::connect(IbkrEndpoint::localhost(gw.port, 10), Duration::from_secs(5))
+        .expect("handshake and startApi");
+
+    assert!(client.is_connected());
+    assert_eq!(client.accounts(), ["DU1234567"]);
+    assert_eq!(client.next_order_id(), 100);
+
+    let matches = client.matching_symbols("aapl").unwrap();
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0].symbol, "AAPL");
+    assert_eq!(matches[0].con_id, 265598);
+
+    let contract = Contract::us_stock("AAPL");
+    let details = client.contract_details(&contract).unwrap();
+    assert_eq!(details[0].min_tick, 0.01);
+    assert_eq!(details[0].long_name, "APPLE INC");
+
+    let bars = client
+        .historical_bars(&contract, "", "2 D", "1 day", "TRADES", true)
+        .unwrap();
+    assert_eq!(bars.len(), 2);
+    assert_eq!(bars[1].close, 192.75);
+
+    let quote = client.snapshot_quote(&contract).unwrap();
+    assert_eq!(quote.bid, Some(192.70));
+    assert_eq!(quote.ask, Some(192.75));
+    assert_eq!(quote.last, Some(192.73));
+
+    // What-if consumes an order ID and does not create a working order.
+    let draft = OrderRequest {
+        action: "BUY".to_owned(),
+        order_type: "LMT".to_owned(),
+        total_quantity: "10".to_owned(),
+        lmt_price: Some("185.00".to_owned()),
+        aux_price: None,
+        tif: "DAY".to_owned(),
+        account: "DU1234567".to_owned(),
+        order_ref: "dv-preview-1".to_owned(),
+        what_if: false,
+        transmit: true,
+        outside_rth: false,
+    };
+    let preview = client.what_if_order(&contract, &draft).unwrap();
+    assert_eq!(preview.commission, Some(1.05));
+    assert_eq!(preview.init_margin_change.as_deref(), Some("1850.00"));
+    assert_eq!(client.next_order_id(), 101);
+    assert!(client.open_orders().unwrap().is_empty());
+
+    // Real order -> edit in place -> cancel
+    let events = client.subscribe_events();
+    let placed_id = client.place_order(&contract, &draft).unwrap();
+    assert_eq!(placed_id, 101);
+    assert_eq!(client.next_order_id(), 102);
+
+    let open = client.open_orders().unwrap();
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].order_ref, "dv-preview-1");
+    assert_eq!(open[0].lmt_price.as_deref(), Some("185.00"));
+
+    let mut amended = draft.clone();
+    amended.lmt_price = Some("186.00".to_owned());
+    client
+        .place_order_with_id(placed_id, &contract, &amended)
+        .unwrap();
+    let open = client.open_orders().unwrap();
+    assert_eq!(open.len(), 1);
+    assert_eq!(open[0].lmt_price.as_deref(), Some("186.00"));
+
+    client.cancel_order(placed_id).unwrap();
+    let mut saw_cancelled = false;
+    for _ in 0..20 {
+        if let Ok(GatewayEvent::OrderStatus(st)) = events.recv_timeout(Duration::from_secs(1))
+            && st.order_id == placed_id
+            && st.status == "Cancelled"
+        {
+            saw_cancelled = true;
+            break;
+        }
+    }
+    assert!(saw_cancelled, "expected Cancelled OrderStatus event");
+    assert!(client.open_orders().unwrap().is_empty());
+
+    let summary = client.account_summary().unwrap();
+    assert!(summary.iter().any(|row| row.tag == "TotalCashValue" && row.value == "25000.00"));
+    let positions = client.positions().unwrap();
+    assert_eq!(positions.len(), 1);
+    assert_eq!(positions[0].position, "10");
+
+    let (execs, comms) = client.executions("DU1234567").unwrap();
+    assert_eq!(execs.len(), 1);
+    assert_eq!(comms.len(), 1);
+    assert_eq!(comms[0].commission, 1.00);
+}
+
+#[test]
+fn pacing_errors_propagate_from_gateway() {
+    let gw = FakeGateway::start();
+    degenview_market_core::lock::lock(&gw.state).pacing_error_on_history = true;
+    let client =
+        IbkrClient::connect(IbkrEndpoint::localhost(gw.port, 11), Duration::from_secs(5)).unwrap();
+    let err = client
+        .historical_bars(&Contract::us_stock("AAPL"), "", "1 D", "1 hour", "TRADES", true)
+        .unwrap_err();
+    assert!(matches!(err, IbkrNetError::Gateway { code: 162, .. }));
+}

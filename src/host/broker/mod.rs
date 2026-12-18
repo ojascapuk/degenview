@@ -54,6 +54,18 @@ pub const PROFILE: &str = "default";
 /// restart cannot lose them.
 pub struct StoreStorage(SharedStore);
 
+/// Serialization helper for `broker.pending` so locally registered broker IDs (such as `ibkr`
+/// and `ibkr-paper`) deserialize without being listed in `degenview_brokers::registry`.
+#[derive(serde::Deserialize)]
+struct StoredSubmission {
+    broker: String,
+    #[serde(default)]
+    account: degenview_brokers::AccountId,
+    client_id: degenview_brokers::ClientOrderId,
+    draft: degenview_brokers::OrderDraft,
+    created_ms: i64,
+}
+
 impl JournalStorage for StoreStorage {
     fn load(&self) -> Result<Vec<PendingSubmission>, JournalError> {
         let store = self
@@ -61,10 +73,28 @@ impl JournalStorage for StoreStorage {
             .lock()
             .map_err(|_| JournalError("the store is unavailable".to_owned()))?;
         // An undecodable record is an error, never "nothing pending": that would forget an order.
-        store
-            .setting_strict::<Vec<PendingSubmission>>(PENDING_KEY)
+        let stored = store
+            .setting_strict::<Vec<StoredSubmission>>(PENDING_KEY)
             .map(Option::unwrap_or_default)
-            .map_err(|error| JournalError(format!("pending orders could not be read: {error}")))
+            .map_err(|error| JournalError(format!("pending orders could not be read: {error}")))?;
+        stored
+            .into_iter()
+            .map(|entry| {
+                let broker = crate::trading::registry::id_for(&entry.broker).ok_or_else(|| {
+                    JournalError(format!(
+                        "pending orders could not be read: unknown broker `{}`",
+                        entry.broker
+                    ))
+                })?;
+                Ok(PendingSubmission {
+                    broker,
+                    account: entry.account,
+                    client_id: entry.client_id,
+                    draft: entry.draft,
+                    created_ms: entry.created_ms,
+                })
+            })
+            .collect()
     }
 
     fn save(&self, entries: &[PendingSubmission]) -> Result<(), JournalError> {
@@ -343,7 +373,7 @@ impl BrokerHost {
 
     /// Every broker this build can connect to.
     pub fn brokers(&self) -> Vec<&'static dyn Broker> {
-        degenview_brokers::registry::all()
+        crate::trading::registry::all()
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Slots> {
@@ -390,7 +420,7 @@ impl BrokerHost {
         credentials: Credentials,
     ) -> Pending<Result<Session, BrokerError>> {
         let env = self.env.clone();
-        let broker = degenview_brokers::registry::by_id(id);
+        let broker = crate::trading::registry::by_id(id);
         work_queue::start(
             self.waker.context.get().map(Into::into),
             move || match broker {
@@ -505,7 +535,7 @@ impl BrokerHost {
     /// Connects a broker that needs no credential (a test environment) on its own thread. Nothing
     /// is read from or written to the secret store. A broker that does need one is left alone.
     pub fn connect_without_credentials(self: &Arc<Self>, id: BrokerId) {
-        let takes_none = degenview_brokers::registry::by_id(id)
+        let takes_none = crate::trading::registry::by_id(id)
             .is_some_and(|broker| broker.descriptor().credential_fields.is_empty());
         if !takes_none || self.runtime(id).is_some() {
             return;
@@ -523,7 +553,7 @@ impl BrokerHost {
     }
 
     fn start(&self, id: BrokerId, epoch: u64, credentials: Credentials) {
-        let Some(broker) = degenview_brokers::registry::by_id(id) else {
+        let Some(broker) = crate::trading::registry::by_id(id) else {
             return;
         };
         // Out of date before it began: do not even connect with a key that was taken back.

@@ -17,7 +17,7 @@ use crate::service::webhook::delivery::{
     InMemoryWebhookSecretStore, SecretStoreError, WebhookSecretStore,
 };
 
-const SERVICE: &str = "es.nico.degenview.webhook";
+const SERVICE: &str = "io.ojascapuk.degenview.webhook";
 
 /// Which Keychain items a call addresses: a service name, and whether the item lives in the
 /// shared access group (when this process is entitled to it) or in the process's own default.
@@ -32,7 +32,7 @@ const WEBHOOKS: Scope = Scope {
     shared_group: true,
 };
 #[cfg(any(target_os = "macos", test))]
-const ACCESS_GROUP_SUFFIX: &str = "es.nico.degenview.shared";
+const ACCESS_GROUP_SUFFIX: &str = "io.ojascapuk.degenview.shared";
 
 /// Whether the Keychain is off-limits to this process.
 pub fn is_disabled() -> bool {
@@ -513,11 +513,11 @@ mod tests {
     fn only_the_shared_group_is_used() {
         let groups = vec![
             "TEAMID.com.example.other".to_owned(),
-            "TEAMID.es.nico.degenview.shared".to_owned(),
+            "TEAMID.io.ojascapuk.degenview.shared".to_owned(),
         ];
         assert_eq!(
             shared_access_group(&groups),
-            Some("TEAMID.es.nico.degenview.shared")
+            Some("TEAMID.io.ojascapuk.degenview.shared")
         );
         assert_eq!(shared_access_group(&groups[..1]), None);
         assert_eq!(shared_access_group(&[]), None);
@@ -547,7 +547,7 @@ mod tests {
         for scope in [
             WEBHOOKS,
             Scope {
-                service: "es.nico.degenview.test",
+                service: "io.ojascapuk.degenview.test",
                 shared_group: false,
             },
         ] {

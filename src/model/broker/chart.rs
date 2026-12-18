@@ -135,7 +135,7 @@ mod tests {
     /// own market data answers to: otherwise its charts could never offer a ticket.
     #[test]
     fn every_broker_names_a_market_source_the_app_charts() {
-        for broker in registry::all() {
+        for broker in crate::trading::registry::all() {
             let descriptor = broker.descriptor();
             let source =
                 degenview_market_core::DataSource::from_watchlist_slug(descriptor.market_source);

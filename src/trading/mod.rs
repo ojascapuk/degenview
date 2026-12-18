@@ -12,10 +12,12 @@ pub mod broker;
 pub mod confirm;
 pub mod draft;
 pub mod edit;
+pub mod ibkr;
 pub mod model;
 pub mod money;
 pub mod paper;
 pub mod preview;
+pub mod registry;
 pub mod task;
 
 #[cfg(test)]

@@ -36,7 +36,7 @@ mod tests {
     #[test]
     fn the_app_id_variable_means_flatpak() {
         let missing = Path::new("/definitely/not/here");
-        assert!(from_signals(Some(OsStr::new("es.nico.degenview")), missing));
+        assert!(from_signals(Some(OsStr::new("io.ojascapuk.degenview")), missing));
     }
 
     #[test]

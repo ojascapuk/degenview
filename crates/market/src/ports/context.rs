@@ -6,6 +6,7 @@ use super::clock::Clock;
 use super::credentials::Credentials;
 use super::diagnostics::Diagnostics;
 use super::http::Http;
+use super::ibkr::IbkrGateway;
 use super::ledger::RequestLedger;
 use super::legs::Legs;
 use super::series::SeriesLibrary;
@@ -30,4 +31,6 @@ pub struct MarketContext {
     pub legs: Arc<dyn Legs>,
     /// The user's own series.
     pub series: Arc<dyn SeriesLibrary>,
+    /// Local Interactive Brokers TWS / IB Gateway session port.
+    pub ibkr: Arc<dyn IbkrGateway>,
 }

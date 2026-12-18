@@ -136,7 +136,7 @@ mod tests {
 
     #[test]
     fn the_team_id_is_read_from_codesign_output() {
-        let output = "Identifier=es.nico.degenview\nFormat=app bundle\nTeamIdentifier=AB12CD34EF\nSealed Resources version=2\n";
+        let output = "Identifier=io.ojascapuk.degenview\nFormat=app bundle\nTeamIdentifier=AB12CD34EF\nSealed Resources version=2\n";
         assert_eq!(parse_team_id(output).as_deref(), Some("AB12CD34EF"));
     }
 

@@ -17,13 +17,13 @@ use degenview_market_core::market::oanda::{OandaCredentials, OandaEnvironment};
 use serde::{Deserialize, Serialize};
 use std::sync::{Mutex, OnceLock};
 
-const ALPACA_SERVICE: &str = "es.nico.degenview.alpaca";
+const ALPACA_SERVICE: &str = "io.ojascapuk.degenview.alpaca";
 const ALPACA_ACCOUNT: &str = "credentials-v1";
 const ALPACA_SIGN_IN_ACCOUNT: &str = "sign-in-v1";
-const OANDA_SERVICE: &str = "es.nico.degenview.oanda";
+const OANDA_SERVICE: &str = "io.ojascapuk.degenview.oanda";
 const OANDA_ACCOUNT: &str = "credentials-v1";
-const CMC_SERVICE: &str = "es.nico.degenview.coinmarketcap";
-const TIINGO_SERVICE: &str = "es.nico.degenview.tiingo";
+const CMC_SERVICE: &str = "io.ojascapuk.degenview.coinmarketcap";
+const TIINGO_SERVICE: &str = "io.ojascapuk.degenview.tiingo";
 /// The account every single-key item is saved under.
 const API_KEY_ACCOUNT: &str = "api-key-v1";
 

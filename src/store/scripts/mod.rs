@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const COMPILER_VERSION: &str = "pine-local-12";
 #[cfg(target_os = "macos")]
-pub const ID_ATTRIBUTE: &str = "es.nico.degenview.script-id";
+pub const ID_ATTRIBUTE: &str = "io.ojascapuk.degenview.script-id";
 const MAX_REVISIONS: usize = 100;
 
 #[derive(Debug, thiserror::Error)]

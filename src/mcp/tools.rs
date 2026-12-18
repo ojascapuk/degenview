@@ -165,6 +165,7 @@ pub enum McpSource {
     Biquote,
     Vci,
     Moex,
+    Ibkr,
     Cryptocap,
     Formula,
     /// The user's own data. Needs the data_sources.read permission as well.
@@ -194,6 +195,7 @@ impl McpSource {
             Self::Biquote => DataSource::Biquote,
             Self::Vci => DataSource::Vci,
             Self::Moex => DataSource::Moex,
+            Self::Ibkr => DataSource::Ibkr,
             Self::Cryptocap => DataSource::CryptoCap,
             Self::Formula => DataSource::Formula,
             Self::Custom => DataSource::Custom,

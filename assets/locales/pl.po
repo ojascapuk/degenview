@@ -28509,3 +28509,67 @@ msgstr "Sekret API"
 #: src/ui/settings/broker_words.rs
 msgid "64 characters, from Bitvavo's API settings"
 msgstr "64 znaki, z ustawień API Bitvavo"
+
+#: src/ui/settings/broker_words.rs
+msgid "10 (must not clash with another API client)"
+msgstr "10 (nie może kolidować z innym klientem API)"
+
+#: src/ui/settings/broker_words.rs
+msgid "127.0.0.1 (local machine only)"
+msgstr "127.0.0.1 (tylko ten komputer)"
+
+#: src/ui/settings/broker_words.rs
+msgid "4001 for IB Gateway Live, 7496 for TWS Live"
+msgstr "4001 dla IB Gateway Live, 7496 dla TWS Live"
+
+#: src/ui/settings/broker_words.rs
+msgid "4002 for IB Gateway Paper, 7497 for TWS Paper"
+msgstr "4002 dla IB Gateway Paper, 7497 dla TWS Paper"
+
+#: src/ui/settings/broker_words.rs
+msgid "Check the Socket port (4001/4002 for IB Gateway, 7496/7497 for TWS) and enter 127.0.0.1 and a Client ID below."
+msgstr "Sprawdź port gniazda (4001/4002 dla IB Gateway, 7496/7497 dla TWS) i wpisz poniżej 127.0.0.1 oraz ID klienta."
+
+#: src/ui/settings/broker_words.rs
+msgid "Client ID"
+msgstr "ID klienta"
+
+#: src/ui/settings/broker_words.rs
+msgid "Connects locally over 127.0.0.1 to IB Gateway or TWS. DegenView never moves funds or initiates transfers."
+msgstr "Łączy się lokalnie przez 127.0.0.1 z IB Gateway lub TWS. DegenView nigdy nie przenosi środków ani nie zleca przelewów."
+
+#: src/ui/settings/broker_words.rs
+msgid "Connects locally over 127.0.0.1 to a paper IB Gateway or TWS session. Simulated money only."
+msgstr "Łączy się lokalnie przez 127.0.0.1 z sesją paper IB Gateway lub TWS. Wyłącznie wirtualne środki."
+
+#: src/ui/settings/broker_words.rs
+msgid "IB Gateway Live (4001)"
+msgstr "IB Gateway Live (4001)"
+
+#: src/ui/settings/broker_words.rs
+msgid "IB Gateway Paper (4002)"
+msgstr "IB Gateway Paper (4002)"
+
+#: src/ui/settings/broker_words.rs
+msgid "Open Configure ▸ Settings ▸ API ▸ Settings and tick Enable ActiveX and Socket Clients."
+msgstr "Otwórz Configure ▸ Settings ▸ API ▸ Settings i zaznacz Enable ActiveX and Socket Clients."
+
+#: src/ui/settings/broker_words.rs
+msgid "Open IB Gateway or Trader Workstation (TWS) on this computer and sign in."
+msgstr "Otwórz IB Gateway lub Trader Workstation (TWS) na tym komputerze i zaloguj się."
+
+#: src/ui/settings/broker_words.rs
+msgid "Socket port"
+msgstr "Port gniazda"
+
+#: src/ui/settings/broker_words.rs
+msgid "TWS Live (7496)"
+msgstr "TWS Live (7496)"
+
+#: src/ui/settings/broker_words.rs
+msgid "TWS Paper (7497)"
+msgstr "TWS Paper (7497)"
+
+#: src/ui/settings/broker_words.rs
+msgid "Untick Read-Only API if you want to place, edit or cancel orders from DegenView, and keep Allow connections from localhost only ticked."
+msgstr "Odznacz Read-Only API, jeśli chcesz składać, edytować lub anulować zlecenia z DegenView, i pozostaw zaznaczone Allow connections from localhost only."

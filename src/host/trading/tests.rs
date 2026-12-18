@@ -94,7 +94,9 @@ fn a_new_profile_has_no_venue_enabled_and_lists_every_one_to_choose_from() {
             TradingVenue::Broker(degenview_brokers::okx::ID),
             TradingVenue::Broker(degenview_brokers::bitvavo::ID),
             TradingVenue::Broker(degenview_brokers::alpaca::ID),
-            TradingVenue::Broker(degenview_brokers::alpaca::PAPER_ID)
+            TradingVenue::Broker(degenview_brokers::alpaca::PAPER_ID),
+            TradingVenue::Broker(crate::trading::ibkr::ID),
+            TradingVenue::Broker(crate::trading::ibkr::PAPER_ID),
         ]
     );
     let kinds: Vec<VenueKind> = hub.infos().iter().map(|info| info.kind).collect();
@@ -109,7 +111,9 @@ fn a_new_profile_has_no_venue_enabled_and_lists_every_one_to_choose_from() {
             VenueKind::Live,
             VenueKind::Live,
             VenueKind::Live,
-            VenueKind::Test
+            VenueKind::Test,
+            VenueKind::Live,
+            VenueKind::Test,
         ],
         "the sandbox and the paper account are not real money"
     );

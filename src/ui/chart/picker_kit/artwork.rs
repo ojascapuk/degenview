@@ -44,6 +44,7 @@ fn supports_ticker_icon_lookup(source: DataSource) -> bool {
         | DataSource::Yahoo
         | DataSource::Vci
         | DataSource::Moex
+        | DataSource::Ibkr
         // Pairs, metals and indices are drawn as emblems; their coins have artwork, and so do
         // biquote's shares.
         | DataSource::Biquote

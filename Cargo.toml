@@ -3,8 +3,8 @@
 # `default-members` is every one of them, so a plain `cargo build` or `cargo test` at the root covers
 # the whole workspace and not only the app package.
 [workspace]
-members = [".", "crates/market-core", "crates/market", "crates/chart-core", "crates/data-core", "crates/data-sqlite", "crates/data", "crates/alert-core", "crates/bars", "crates/pine"]
-default-members = [".", "crates/market-core", "crates/market", "crates/chart-core", "crates/data-core", "crates/data-sqlite", "crates/data", "crates/alert-core", "crates/bars", "crates/pine"]
+members = [".", "crates/market-core", "crates/market", "crates/chart-core", "crates/data-core", "crates/data-sqlite", "crates/data", "crates/alert-core", "crates/bars", "crates/pine", "crates/ibkr-wire"]
+default-members = [".", "crates/market-core", "crates/market", "crates/chart-core", "crates/data-core", "crates/data-sqlite", "crates/data", "crates/alert-core", "crates/bars", "crates/pine", "crates/ibkr-wire"]
 
 [workspace.package]
 edition = "2024"
@@ -24,7 +24,8 @@ thiserror = "2.0.21"
 # every platform reads the same zones. Only offsets are asked of it.
 jiff = { version = "1.0.3", default-features = false, features = ["std", "tzdb-bundle-always"] }
 rusqlite = { version = "0.43", features = ["bundled", "hooks"] }
-# The market code: the pure types of a market and the venues that supply them (docs/architecture.md).
+# Pure TWS / IB Gateway binary socket codec.
+degenview-ibkr-wire = { path = "crates/ibkr-wire", version = "0.0.0" }
 # Path dependencies inside this workspace only. The version is the crate's own, which never changes
 # (`publish = false`): without one, `cargo deny` counts a path dependency as a wildcard.
 degenview-market-core = { path = "crates/market-core", version = "0.0.0" }
@@ -176,6 +177,7 @@ degenview-brokers = { version = "=0.9.0", features = ["coinbase", "binance", "kr
 degenview-data = { workspace = true, features = ["parquet"] }
 degenview-data-core.workspace = true
 degenview-data-sqlite.workspace = true
+degenview-ibkr-wire.workspace = true
 degenview-market-core.workspace = true
 degenview-market.workspace = true
 degenview-chart-core.workspace = true

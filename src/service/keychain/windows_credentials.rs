@@ -336,8 +336,8 @@ mod tests {
     #[test]
     fn the_target_name_joins_service_and_account() {
         assert_eq!(
-            target_name("es.nico.degenview.webhook", "endpoint-3").as_deref(),
-            Some("es.nico.degenview.webhook/endpoint-3")
+            target_name("io.ojascapuk.degenview.webhook", "endpoint-3").as_deref(),
+            Some("io.ojascapuk.degenview.webhook/endpoint-3")
         );
     }
 
@@ -437,7 +437,7 @@ mod tests {
         }
 
         let scope = Scope {
-            service: "es.nico.degenview.test",
+            service: "io.ojascapuk.degenview.test",
             shared_group: false,
         };
         let account = format!("test-{}", std::process::id());

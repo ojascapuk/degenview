@@ -27,7 +27,7 @@ impl DegenViewApp {
             if !prefs.notify {
                 continue;
             }
-            let name = degenview_brokers::registry::by_id(broker)
+            let name = crate::trading::registry::by_id(broker)
                 .map_or(broker.as_str(), |b| b.descriptor().display_name);
             let spec = self
                 .broker_host

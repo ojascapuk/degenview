@@ -25,6 +25,7 @@ pub mod context;
 pub mod credentials;
 pub mod diagnostics;
 pub mod http;
+pub mod ibkr;
 pub mod ledger;
 pub mod legs;
 pub mod series;

@@ -548,9 +548,15 @@ fn drive_search(picker: &mut Picker, ctx: &egui::Context) {
                 DataSource::Yahoo,
                 DataSource::Vci,
                 DataSource::Moex,
+                DataSource::Ibkr,
             ]
         }
-        AssetType::Stock => vec![DataSource::Yahoo, DataSource::Vci, DataSource::Moex],
+        AssetType::Stock => vec![
+            DataSource::Yahoo,
+            DataSource::Vci,
+            DataSource::Moex,
+            DataSource::Ibkr,
+        ],
         AssetType::Own => return,
     };
     let searches = sources.into_iter().map(|source| {

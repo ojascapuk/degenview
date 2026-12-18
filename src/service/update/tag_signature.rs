@@ -26,8 +26,8 @@ use serde::Deserialize;
 
 /// Tagger emails accepted on a verified tag. `tools/release.sh` and the release workflow check the
 /// same identity.
-const MAINTAINER_EMAILS: &[&str] = &["nicoswd@gmail.com"];
-const API: &str = "https://api.github.com/repos/degenview/degenview/git";
+const MAINTAINER_EMAILS: &[&str] = &["devopxyfinance@yahoo.com"];
+const API: &str = "https://api.github.com/repos/ojascapuk/degenview/git";
 
 #[derive(Debug, Eq, PartialEq, thiserror::Error)]
 pub enum TagError {
@@ -191,7 +191,7 @@ mod tests {
 
     #[test]
     fn the_maintainer_email_matches_case_insensitively() {
-        let upper = tag(|json| json["tagger"]["email"] = "NicoSWD@Gmail.com".into());
+        let upper = tag(|json| json["tagger"]["email"] = "DevOpXyFinance@Yahoo.com".into());
         assert_eq!(evaluate("v0.1.2", &upper), Ok(()));
     }
 

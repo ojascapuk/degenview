@@ -392,6 +392,7 @@ mod tests {
                 "Yahoo Finance",
                 "Vietcap",
                 "Moscow Exchange",
+                "Interactive Brokers",
                 "Tiingo",
                 "Oanda",
                 "biquote"
@@ -408,6 +409,7 @@ mod tests {
                 "Yahoo Finance",
                 "Vietcap",
                 "Moscow Exchange",
+                "Interactive Brokers",
                 "biquote"
             ]
         );

@@ -44,6 +44,11 @@ use degenview_market_core::market::cmc::LatestReading;
 use degenview_market_core::market::oanda::OandaCredentials;
 use degenview_market_core::{DataSource, Kline, Listing, PmSeries, Timeframe, VenueSymbol};
 
+/// Configures or clears the loopback IB Gateway endpoint used for `DataSource::Ibkr` market data.
+pub fn set_ibkr_market_endpoint(endpoint: Option<net::ibkr::IbkrEndpoint>) {
+    wiring::ibkr::set_market_endpoint(endpoint);
+}
+
 /// The venue behind `source`.
 pub fn for_source(source: DataSource) -> &'static dyn Venue {
     wiring::venues().venue(source)

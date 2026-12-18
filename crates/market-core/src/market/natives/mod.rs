@@ -338,6 +338,22 @@ const MOEX: [Timeframe; 7] = [
     Timeframe::MONTH_3,
 ];
 
+/// Interactive Brokers historical bar sizes on a US equities session grid.
+const IBKR: [Timeframe; 12] = [
+    minutes(1),
+    minutes(2),
+    minutes(3),
+    minutes(5),
+    minutes(15),
+    minutes(30),
+    hours(1),
+    hours(2),
+    hours(4),
+    Timeframe::DAY_1,
+    Timeframe::WEEK_1,
+    Timeframe::MONTH_1,
+];
+
 /// Oanda's granularities: S5, S10, S15, S30, M1, M2, M4, M5, M10, M15, M30, H1, H2, H4, H6, H8,
 /// H12, D and W. Every request asks Oanda for UTC alignment (`alignmentTimezone=UTC`,
 /// `dailyAlignment=0`, `weeklyAlignment=Monday`), so these bars open on the UTC grid like every
@@ -421,6 +437,7 @@ impl DataSource {
             Self::Yahoo => &YAHOO,
             Self::Vci => &VCI,
             Self::Moex => &MOEX,
+            Self::Ibkr => &IBKR,
             Self::Oanda => &OANDA,
             Self::Tiingo => &TIINGO,
             Self::Biquote => &BIQUOTE,
@@ -673,6 +690,7 @@ impl DataSource {
             | Self::Tiingo
             | Self::Biquote
             | Self::Vci
+            | Self::Ibkr
             | Self::CryptoCap
             | Self::Polymarket
             | Self::Kalshi
@@ -690,7 +708,7 @@ impl DataSource {
     /// everything else the UTC day.
     pub(crate) const fn grid(self) -> Grid {
         match self {
-            Self::Alpaca | Self::Yahoo => Grid::UsEquities,
+            Self::Alpaca | Self::Yahoo | Self::Ibkr => Grid::UsEquities,
             Self::Vci => Grid::Zoned(&crate::market::bucket::VIETNAM_ZONE),
             Self::Moex => Grid::Zoned(&crate::market::bucket::MOSCOW_ZONE),
             Self::Tiingo => Grid::Forex,
@@ -718,7 +736,7 @@ impl DataSource {
         }
         match self {
             Self::Alpaca => &[Regular, Extended, Hours24, Hours23],
-            Self::Yahoo => &[Regular, Extended],
+            Self::Yahoo | Self::Ibkr => &[Regular, Extended],
             _ => &[],
         }
     }
@@ -899,6 +917,7 @@ impl DataSource {
             | Self::Yahoo
             | Self::Vci
             | Self::Moex
+            | Self::Ibkr
             | Self::Oanda
             | Self::Tiingo
             | Self::Biquote

@@ -38,7 +38,7 @@ use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 /// Attribute that marks every item as this app's.
 #[cfg(target_os = "linux")]
-const APPLICATION: &str = "es.nico.degenview";
+const APPLICATION: &str = "io.ojascapuk.degenview";
 /// How long `exists` and `delete` wait: neither may prompt.
 const QUICK: Duration = Duration::from_secs(10);
 /// How long `read` and `write` wait: the keyring may be locked and ask the user to unlock it.
@@ -407,7 +407,7 @@ mod tests {
 
     fn id(account: &str) -> ItemId {
         ItemId {
-            service: "es.nico.degenview.test",
+            service: "io.ojascapuk.degenview.test",
             account: account.to_owned(),
         }
     }

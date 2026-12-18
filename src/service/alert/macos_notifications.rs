@@ -113,7 +113,7 @@ mod platform {
                 completion: &DynBlock<dyn Fn()>,
             ) {
                 let _ = std::process::Command::new("/usr/bin/open")
-                    .args(["-b", "es.nico.degenview"])
+                    .args(["-b", "io.ojascapuk.degenview"])
                     .spawn();
                 completion.call(());
             }

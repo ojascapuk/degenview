@@ -10,7 +10,7 @@ use crate::service::webhook::delivery::SecretStoreError;
 use std::sync::OnceLock;
 
 const SCOPE: Scope = Scope {
-    service: "es.nico.degenview.network",
+    service: "io.ojascapuk.degenview.network",
     shared_group: false,
 };
 const ACCOUNT: &str = "proxy-password-v1";

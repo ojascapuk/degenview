@@ -15,6 +15,7 @@ mod clock;
 mod credentials;
 mod diagnostics;
 mod http;
+pub mod ibkr;
 mod legs;
 
 use degenview_market::catalog::registry::Registry;
@@ -36,6 +37,7 @@ fn context() -> MarketContext {
         catalogs: Arc::default(),
         legs: Arc::new(legs::AppLegs),
         series: crate::service::custom::library(),
+        ibkr: Arc::new(ibkr::AppIbkrGateway::new()),
     }
 }
 

@@ -384,7 +384,7 @@ fn caps_of(caps: &Capabilities) -> TicketCaps {
 
 /// The data source whose logo the broker's markets wear.
 fn source_of(broker: degenview_brokers::BrokerId) -> Option<degenview_market_core::DataSource> {
-    let slug = degenview_brokers::registry::by_id(broker)?
+    let slug = crate::trading::registry::by_id(broker)?
         .descriptor()
         .market_source;
     degenview_market_core::DataSource::from_watchlist_slug(slug)

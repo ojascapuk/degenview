@@ -827,7 +827,9 @@ fn the_sandbox_connects_without_a_key_and_is_listed_beside_coinbase() {
             degenview_brokers::okx::ID,
             degenview_brokers::bitvavo::ID,
             degenview_brokers::alpaca::ID,
-            degenview_brokers::alpaca::PAPER_ID
+            degenview_brokers::alpaca::PAPER_ID,
+            crate::trading::ibkr::ID,
+            crate::trading::ibkr::PAPER_ID,
         ]
     );
     let sandbox = degenview_brokers::registry::by_id(SANDBOX_ID).expect("the sandbox");
@@ -949,6 +951,8 @@ const PAGE_DATA: &[&str] = &[
     "Alpaca",
     "Alpaca Paper",
     "Bitvavo",
+    "Interactive Brokers",
+    "Interactive Brokers Paper",
     "Default portfolio",
     "Its answers are fixed examples",
     "Use it to try the order ticket",

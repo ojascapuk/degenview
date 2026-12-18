@@ -1182,6 +1182,7 @@ dependencies = [
  "degenview-data-sqlite",
  "degenview-eframe",
  "degenview-fundamentals",
+ "degenview-ibkr-wire",
  "degenview-market",
  "degenview-market-core",
  "degenview-pine",
@@ -1376,10 +1377,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "degenview-ibkr-wire"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "degenview-market"
 version = "0.0.0"
 dependencies = [
  "degenview-data-core",
+ "degenview-ibkr-wire",
  "degenview-market-core",
  "serde",
  "serde_json",

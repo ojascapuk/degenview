@@ -215,6 +215,7 @@ mod tests {
             ("GATEIO", DataSource::Gate),
             ("MEXC", DataSource::Mexc),
             ("MOEX", DataSource::Moex),
+            ("IBKR", DataSource::Ibkr),
             ("BITSTAMP", DataSource::Bitstamp),
             ("HYPERLIQUID", DataSource::Hyperliquid),
             ("COINGECKO", DataSource::CoinGecko),

@@ -48,6 +48,8 @@ pub enum DataSource {
     Vci,
     /// The Moscow Exchange (MOEX): shares and funds of its main board, in roubles.
     Moex,
+    /// Interactive Brokers via local IB Gateway or TWS socket API.
+    Ibkr,
     /// TradingView's `CRYPTOCAP`: the whole crypto market's cap and its dominances.
     CryptoCap,
     Polymarket,
@@ -84,6 +86,7 @@ impl DataSource {
             Self::Biquote => "biquote",
             Self::Vci => "Vietcap",
             Self::Moex => "Moscow Exchange",
+            Self::Ibkr => "Interactive Brokers",
             Self::CryptoCap => "CRYPTOCAP",
             Self::Polymarket => "Polymarket",
             Self::Kalshi => "Kalshi",
@@ -117,6 +120,7 @@ impl DataSource {
             Self::Biquote => "BIQUOTE",
             Self::Vci => "VCI",
             Self::Moex => "MOEX",
+            Self::Ibkr => "IBKR",
             Self::CryptoCap => "CRYPTOCAP",
             Self::Polymarket => "POLYMARKET",
             Self::Kalshi => "KALSHI",
@@ -127,7 +131,7 @@ impl DataSource {
     }
 
     /// Every source, in the order the pickers list them.
-    pub const ALL: [DataSource; 27] = [
+    pub const ALL: [DataSource; 28] = [
         DataSource::Binance,
         DataSource::Coinbase,
         DataSource::Okx,
@@ -149,6 +153,7 @@ impl DataSource {
         DataSource::Biquote,
         DataSource::Vci,
         DataSource::Moex,
+        DataSource::Ibkr,
         DataSource::CryptoCap,
         DataSource::Polymarket,
         DataSource::Kalshi,
@@ -194,6 +199,7 @@ impl DataSource {
             | Self::Yahoo
             | Self::Vci
             | Self::Moex
+            | Self::Ibkr
             | Self::Oanda
             | Self::Tiingo
             | Self::Biquote
@@ -453,6 +459,7 @@ impl DataSource {
                 | Self::Yahoo
                 | Self::Vci
                 | Self::Moex
+                | Self::Ibkr
                 | Self::Oanda
                 | Self::Biquote
                 | Self::Formula
@@ -461,18 +468,21 @@ impl DataSource {
         )
     }
 
-    /// Whether this source serves US stock listings (Alpaca and Yahoo). A provider may also serve
-    /// markets with another schedule, such as Yahoo's European ETF listings.
+    /// Whether this source serves US stock listings (Alpaca, Yahoo and Interactive Brokers). A
+    /// provider may also serve markets with another schedule, such as Yahoo's European ETF listings.
     pub fn trades_us_session(self) -> bool {
-        matches!(self, Self::Alpaca | Self::Yahoo)
+        matches!(self, Self::Alpaca | Self::Yahoo | Self::Ibkr)
     }
 
-    /// Whether this source lists shares (Alpaca, Yahoo, Vietcap and the Moscow Exchange): what has a company behind
-    /// it, wherever it trades. Unlike [`Self::trades_us_session`], which also carries the US
-    /// session's meaning (options, extended hours, the US listings book), this carries only
-    /// the kind of market.
+    /// Whether this source lists shares (Alpaca, Yahoo, Vietcap, the Moscow Exchange and
+    /// Interactive Brokers): what has a company behind it, wherever it trades. Unlike
+    /// [`Self::trades_us_session`], which also carries the US session's meaning (options, extended
+    /// hours, the US listings book), this carries only the kind of market.
     pub fn lists_stocks(self) -> bool {
-        matches!(self, Self::Alpaca | Self::Yahoo | Self::Vci | Self::Moex)
+        matches!(
+            self,
+            Self::Alpaca | Self::Yahoo | Self::Vci | Self::Moex | Self::Ibkr
+        )
     }
 
     /// Whether `symbol` is a share or fund listing: what has a company behind it, a logo,
@@ -589,6 +599,7 @@ impl DataSource {
             | Self::Yahoo
             | Self::Vci
             | Self::Moex
+            | Self::Ibkr
             | Self::Oanda
             | Self::Tiingo
             | Self::Biquote
@@ -1069,7 +1080,7 @@ mod tests {
             .into_iter()
             .filter(|source| source.trades_us_session())
             .collect();
-        assert_eq!(stocks, [DataSource::Alpaca, DataSource::Yahoo]);
+        assert_eq!(stocks, [DataSource::Alpaca, DataSource::Yahoo, DataSource::Ibkr]);
         // Vietcap lists shares on its own session, which is not the US one.
         let listed: Vec<_> = DataSource::ALL
             .into_iter()
@@ -1081,7 +1092,8 @@ mod tests {
                 DataSource::Alpaca,
                 DataSource::Yahoo,
                 DataSource::Vci,
-                DataSource::Moex
+                DataSource::Moex,
+                DataSource::Ibkr
             ]
         );
         // Their markets share the US session, which is what makes a source a stock's.

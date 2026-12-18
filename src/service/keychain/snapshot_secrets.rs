@@ -19,7 +19,7 @@ use degenview_market_core::lock::lock;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-const SERVICE: &str = "es.nico.degenview.snapshots";
+const SERVICE: &str = "io.ojascapuk.degenview.snapshots";
 const SCOPE: Scope = Scope {
     service: SERVICE,
     shared_group: false,

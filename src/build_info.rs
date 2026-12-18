@@ -7,7 +7,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Shown in Settings ▸ About and crash reports for bug reports; nothing else reads it.
 pub const BUILD_ID: &str = env!("DEGENVIEW_BUILD_ID");
 /// The CloudKit container iCloud Sync uses, as the signed entitlements name it.
-pub const ICLOUD_CONTAINER: &str = "iCloud.es.nico.degenview";
+pub const ICLOUD_CONTAINER: &str = "iCloud.io.ojascapuk.degenview";
 
 #[cfg(test)]
 mod tests {

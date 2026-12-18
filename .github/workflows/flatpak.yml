@@ -19,7 +19,7 @@ on:
         type: string
         required: true
       branch:
-        description: "Flatpak branch the bundle's ref carries (app/es.nico.degenview/<arch>/<branch>): stable or beta for a release, master for the pull request check"
+        description: "Flatpak branch the bundle's ref carries (app/io.ojascapuk.degenview/<arch>/<branch>): stable or beta for a release, master for the pull request check"
         type: string
         default: master
 
@@ -66,21 +66,21 @@ jobs:
           version=$(awk '/^\[/ { in_package = ($0 == "[package]") } in_package && /^version = "/ { gsub(/^version = "|"$/, ""); print; exit }' Cargo.toml)
           case "$version" in *-*) type=' type="development"' ;; *) type="" ;; esac
           sed -i "s|<release version=\"0.0.0\" date=\"1970-01-01\"/>|<release version=\"${version}\" date=\"$(date -u +%F)\"${type}/>|" \
-            "$MANIFEST_DIR/es.nico.degenview.metainfo.xml"
+            "$MANIFEST_DIR/io.ojascapuk.degenview.metainfo.xml"
           sed -i "s|DEGENVIEW_BUILD_ID: unknown|DEGENVIEW_BUILD_ID: \"$(git rev-parse --short=9 HEAD)\"|" \
-            "$MANIFEST_DIR/es.nico.degenview.yml"
-          grep -n "<release " "$MANIFEST_DIR/es.nico.degenview.metainfo.xml"
-          grep -n "DEGENVIEW_BUILD_ID" "$MANIFEST_DIR/es.nico.degenview.yml"
-          ! grep -qF 'version="0.0.0"' "$MANIFEST_DIR/es.nico.degenview.metainfo.xml"
-          grep -qE 'DEGENVIEW_BUILD_ID: "[0-9a-f]+"$' "$MANIFEST_DIR/es.nico.degenview.yml"
+            "$MANIFEST_DIR/io.ojascapuk.degenview.yml"
+          grep -n "<release " "$MANIFEST_DIR/io.ojascapuk.degenview.metainfo.xml"
+          grep -n "DEGENVIEW_BUILD_ID" "$MANIFEST_DIR/io.ojascapuk.degenview.yml"
+          ! grep -qF 'version="0.0.0"' "$MANIFEST_DIR/io.ojascapuk.degenview.metainfo.xml"
+          grep -qE 'DEGENVIEW_BUILD_ID: "[0-9a-f]+"$' "$MANIFEST_DIR/io.ojascapuk.degenview.yml"
 
       - name: Validate the launcher and the AppStream metadata
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends appstream desktop-file-utils
-          desktop-file-validate "$MANIFEST_DIR/es.nico.degenview.desktop"
+          desktop-file-validate "$MANIFEST_DIR/io.ojascapuk.degenview.desktop"
           # No network: the screenshot lives on `main` and may not exist yet on a new branch.
-          appstreamcli validate --pedantic --no-net "$MANIFEST_DIR/es.nico.degenview.metainfo.xml"
+          appstreamcli validate --pedantic --no-net "$MANIFEST_DIR/io.ojascapuk.degenview.metainfo.xml"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -130,7 +130,7 @@ jobs:
           ARCH: ${{ matrix.arch }}
           BRANCH: ${{ inputs.branch }}
           BUNDLE: ${{ inputs.bundle-prefix }}-${{ matrix.label }}.flatpak
-          APP_ID: es.nico.degenview
+          APP_ID: io.ojascapuk.degenview
           FLATHUB_REPO: https://dl.flathub.org/repo/flathub.flatpakrepo
         run: |
           build() {
@@ -139,7 +139,7 @@ jobs:
               --repo=repo --disable-rofiles-fuse --install-deps-from=flathub \
               --subject="Built from $GITHUB_SHA" --force-clean \
               --default-branch="$BRANCH" --arch="$ARCH" \
-              --state-dir .flatpak-builder flatpak_app "$MANIFEST_DIR/es.nico.degenview.yml" &&
+              --state-dir .flatpak-builder flatpak_app "$MANIFEST_DIR/io.ojascapuk.degenview.yml" &&
             flatpak build-bundle repo "$BUNDLE" --runtime-repo="$FLATHUB_REPO" \
               --arch="$ARCH" "$APP_ID" "$BRANCH"
           }

@@ -22,7 +22,7 @@ use crate::service::keychain::api_keys::{KeyBackend, default_backend};
 use crate::service::keychain::webhook_secrets::Scope;
 use degenview_market_core::lock::lock;
 
-const SERVICE: &str = "es.nico.degenview.broker";
+const SERVICE: &str = "io.ojascapuk.degenview.broker";
 const SCOPE: Scope = Scope {
     service: SERVICE,
     shared_group: false,
@@ -230,7 +230,7 @@ mod tests {
     #[test]
     fn the_scope_is_not_shared_with_the_background_agent() {
         const { assert!(!SCOPE.shared_group) };
-        assert_eq!(SCOPE.service, "es.nico.degenview.broker");
+        assert_eq!(SCOPE.service, "io.ojascapuk.degenview.broker");
     }
 
     /// A corrupt item reads as absent rather than as credentials.

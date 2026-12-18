@@ -321,6 +321,7 @@ impl Chart {
             | DataSource::Biquote
             | DataSource::Vci
             | DataSource::Moex
+            | DataSource::Ibkr
             | DataSource::CryptoCap
             | DataSource::Custom => self.source.display_symbol(&self.symbol),
             DataSource::Hyperliquid if !self.source.is_opaque(&self.symbol) => {

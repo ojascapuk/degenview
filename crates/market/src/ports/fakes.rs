@@ -8,6 +8,7 @@ use super::context::MarketContext;
 use super::credentials::{AlpacaAuth, Credentials};
 use super::diagnostics::Diagnostics;
 use super::http::{Answer, Error, Http, Pace, Request, Retry};
+use super::ibkr::{IbkrGateway, IbkrPortError, IbkrTick};
 use super::ledger::RequestLedger;
 use super::legs::Legs;
 use super::series::SeriesLibrary;
@@ -306,6 +307,7 @@ pub struct Rig {
     pub catalogs: Arc<Registry>,
     pub legs: Arc<FakeLegs>,
     pub series: Arc<MemorySeries>,
+    pub ibkr: Arc<FakeIbkr>,
 }
 
 impl Default for Rig {
@@ -322,6 +324,7 @@ impl Default for Rig {
             catalogs: Arc::default(),
             legs: Arc::default(),
             series: Arc::default(),
+            ibkr: Arc::default(),
         }
     }
 }
@@ -346,7 +349,106 @@ impl Rig {
             catalogs: self.catalogs.clone(),
             legs: self.legs.clone(),
             series: self.series.clone(),
+            ibkr: self.ibkr.clone(),
         }
+    }
+}
+
+/// Offline stand-in for [`IbkrGateway`] in tests. Defaults to unconfigured (`is_configured == false`)
+/// so existing suite fixtures behave identically to an unconnected session.
+#[derive(Default)]
+pub struct FakeIbkr {
+    configured: Mutex<bool>,
+    symbols: Mutex<Vec<degenview_ibkr_wire::types::SymbolMatch>>,
+    bars: Mutex<HashMap<String, Result<Vec<degenview_ibkr_wire::types::Bar>, IbkrPortError>>>,
+    ticks: Mutex<HashMap<String, Result<IbkrTick, IbkrPortError>>>,
+    asked_bars: Mutex<Vec<(String, String, String, String)>>,
+}
+
+impl FakeIbkr {
+    pub fn set_configured(&self, configured: bool) {
+        *lock(&self.configured) = configured;
+    }
+
+    pub fn set_symbols(&self, matches: Vec<degenview_ibkr_wire::types::SymbolMatch>) {
+        *lock(&self.symbols) = matches;
+    }
+
+    pub fn set_bars(
+        &self,
+        symbol: &str,
+        bars: Result<Vec<degenview_ibkr_wire::types::Bar>, IbkrPortError>,
+    ) {
+        lock(&self.bars).insert(symbol.to_uppercase(), bars);
+    }
+
+    pub fn set_tick(&self, symbol: &str, tick: Result<IbkrTick, IbkrPortError>) {
+        lock(&self.ticks).insert(symbol.to_uppercase(), tick);
+    }
+
+    pub fn asked_bars(&self) -> Vec<(String, String, String, String)> {
+        lock(&self.asked_bars).clone()
+    }
+}
+
+impl IbkrGateway for FakeIbkr {
+    fn is_configured(&self) -> bool {
+        *lock(&self.configured)
+    }
+
+    fn matching_symbols(
+        &self,
+        pattern: &str,
+    ) -> Result<Vec<degenview_ibkr_wire::types::SymbolMatch>, IbkrPortError> {
+        if !self.is_configured() {
+            return Err(IbkrPortError::NotConfigured);
+        }
+        let upper = pattern.trim().to_uppercase();
+        Ok(lock(&self.symbols)
+            .iter()
+            .filter(|m| {
+                m.symbol.to_uppercase().contains(&upper)
+                    || m.description.to_uppercase().contains(&upper)
+            })
+            .cloned()
+            .collect())
+    }
+
+    fn historical_bars(
+        &self,
+        contract: &degenview_ibkr_wire::types::Contract,
+        end_date_time: &str,
+        duration: &str,
+        bar_size: &str,
+        _what_to_show: &str,
+        _use_rth: bool,
+    ) -> Result<Vec<degenview_ibkr_wire::types::Bar>, IbkrPortError> {
+        if !self.is_configured() {
+            return Err(IbkrPortError::NotConfigured);
+        }
+        lock(&self.asked_bars).push((
+            contract.symbol.clone(),
+            end_date_time.to_owned(),
+            duration.to_owned(),
+            bar_size.to_owned(),
+        ));
+        lock(&self.bars)
+            .get(&contract.symbol.to_uppercase())
+            .cloned()
+            .unwrap_or_else(|| Err(IbkrPortError::UnknownSymbol(contract.symbol.clone())))
+    }
+
+    fn snapshot_quote(
+        &self,
+        contract: &degenview_ibkr_wire::types::Contract,
+    ) -> Result<IbkrTick, IbkrPortError> {
+        if !self.is_configured() {
+            return Err(IbkrPortError::NotConfigured);
+        }
+        lock(&self.ticks)
+            .get(&contract.symbol.to_uppercase())
+            .cloned()
+            .unwrap_or_else(|| Err(IbkrPortError::UnknownSymbol(contract.symbol.clone())))
     }
 }
 

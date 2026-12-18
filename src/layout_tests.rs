@@ -1021,10 +1021,12 @@ const MARKET_CRATE_DEPENDENCIES: &[(&str, &[&str])] = &[
             "serde_json",
         ],
     ),
+    ("ibkr-wire", &["serde", "thiserror"]),
     (
         "market",
         &[
             "degenview-data-core",
+            "degenview-ibkr-wire",
             "degenview-market-core",
             "serde",
             "serde_json",
