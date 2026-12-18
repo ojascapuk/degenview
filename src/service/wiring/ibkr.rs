@@ -3,15 +3,11 @@
 //! Lazily connects a dedicated loopback [`IbkrClient`] when configured via a live/paper broker
 //! session (`set_market_endpoint`) or `DEGENVIEW_IBKR_PORT`.
 
-use crate::service::net::ibkr::{IbkrClient, IbkrEndpoint, IbkrNetError};
+use crate::service::net::ibkr::{IbkrClient, IbkrConfig, IbkrEndpoint, IbkrNetError};
 use degenview_ibkr_wire::types::{Bar, Contract, SymbolMatch};
 use degenview_market::ports::ibkr::{IbkrGateway, IbkrPortError, IbkrTick};
 use degenview_market_core::lock::lock;
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
-
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-const DEFAULT_MARKET_CLIENT_ID: i32 = 11;
 
 fn endpoint_slot() -> &'static Mutex<Option<IbkrEndpoint>> {
     static ENDPOINT: OnceLock<Mutex<Option<IbkrEndpoint>>> = OnceLock::new();
@@ -28,7 +24,11 @@ pub fn configured_endpoint() -> Option<IbkrEndpoint> {
     if let Some(endpoint) = lock(endpoint_slot()).clone() {
         return Some(endpoint);
     }
-    let port: u16 = std::env::var("DEGENVIEW_IBKR_PORT").ok()?.trim().parse().ok()?;
+    let port: u16 = std::env::var("DEGENVIEW_IBKR_PORT")
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
     if port == 0 {
         return None;
     }
@@ -40,7 +40,7 @@ pub fn configured_endpoint() -> Option<IbkrEndpoint> {
     let client_id = std::env::var("DEGENVIEW_IBKR_CLIENT_ID")
         .ok()
         .and_then(|c| c.trim().parse().ok())
-        .unwrap_or(DEFAULT_MARKET_CLIENT_ID);
+        .or_else(|| IbkrConfig::get().ok().map(|cfg| cfg.market_client_id))?;
     Some(IbkrEndpoint {
         host,
         port,
@@ -57,14 +57,33 @@ struct Connected {
 #[derive(Default)]
 pub struct AppIbkrGateway {
     session: Mutex<Option<Connected>>,
+    connect_gate: Mutex<()>,
+}
+
+pub(crate) fn market() -> &'static Arc<AppIbkrGateway> {
+    static MARKET: OnceLock<Arc<AppIbkrGateway>> = OnceLock::new();
+    MARKET.get_or_init(|| Arc::new(AppIbkrGateway::new()))
 }
 
 impl AppIbkrGateway {
+    pub(crate) fn watch_prices(&self, symbol: &str) {
+        if let Ok(client) = self.client()
+            && let Err(err) = client.watch_prices(symbol)
+        {
+            self.drop_if_disconnected(&client, &err);
+        }
+    }
+
+    pub(crate) fn prices(&self, symbol: &str) -> Option<crate::service::net::ibkr::Prices> {
+        lock(&self.session).as_ref()?.client.prices(symbol)
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
 
     fn client(&self) -> Result<Arc<IbkrClient>, IbkrPortError> {
+        let config = IbkrConfig::get().map_err(IbkrPortError::Refused)?;
         let Some(endpoint) = configured_endpoint() else {
             *lock(&self.session) = None;
             return Err(IbkrPortError::NotConfigured);
@@ -80,8 +99,24 @@ impl AppIbkrGateway {
             }
         }
 
-        let client =
-            Arc::new(IbkrClient::connect(endpoint.clone(), CONNECT_TIMEOUT).map_err(map_err)?);
+        let _connecting = lock(&self.connect_gate);
+        {
+            let guard = lock(&self.session);
+            if let Some(connected) = guard.as_ref()
+                && connected.endpoint == endpoint
+                && connected.client.is_connected()
+            {
+                return Ok(Arc::clone(&connected.client));
+            }
+        }
+
+        let client = Arc::new(IbkrClient::connect(endpoint.clone(), config).map_err(
+            |err| match err {
+                IbkrNetError::Io(_) => IbkrPortError::Connection(endpoint.port),
+                other => map_err(other),
+            },
+        )?);
+        IbkrClient::maintain_streams(&client);
         let mut guard = lock(&self.session);
         *guard = Some(Connected {
             endpoint,
@@ -90,9 +125,20 @@ impl AppIbkrGateway {
         Ok(client)
     }
 
-    fn drop_if_disconnected(&self, err: &IbkrNetError) {
-        if matches!(err, IbkrNetError::Disconnected | IbkrNetError::Io(_)) {
-            *lock(&self.session) = None;
+    fn drop_if_disconnected(&self, client: &Arc<IbkrClient>, err: &IbkrNetError) {
+        if matches!(
+            err,
+            IbkrNetError::Disconnected
+                | IbkrNetError::Io(_)
+                | IbkrNetError::Wire(degenview_ibkr_wire::WireError::Io(_))
+        ) {
+            let mut session = lock(&self.session);
+            if session
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(&current.client, client))
+            {
+                *session = None;
+            }
         }
     }
 }
@@ -105,9 +151,17 @@ impl IbkrGateway for AppIbkrGateway {
     fn matching_symbols(&self, pattern: &str) -> Result<Vec<SymbolMatch>, IbkrPortError> {
         let client = self.client()?;
         client.matching_symbols(pattern).map_err(|err| {
-            self.drop_if_disconnected(&err);
+            self.drop_if_disconnected(&client, &err);
             map_err(err)
         })
+    }
+
+    fn history_policy(
+        &self,
+    ) -> Result<degenview_market::ports::ibkr::HistoryPolicy, IbkrPortError> {
+        IbkrConfig::get()
+            .map(|cfg| cfg.history)
+            .map_err(IbkrPortError::Refused)
     }
 
     fn historical_bars(
@@ -130,8 +184,12 @@ impl IbkrGateway for AppIbkrGateway {
                 use_rth,
             )
             .map_err(|err| {
-                self.drop_if_disconnected(&err);
-                map_err(err)
+                self.drop_if_disconnected(&client, &err);
+                if matches!(err, IbkrNetError::Timeout(_)) {
+                    IbkrPortError::HistoryTimeout(client.config.history_secs)
+                } else {
+                    map_err(err)
+                }
             })
     }
 
@@ -146,7 +204,7 @@ impl IbkrGateway for AppIbkrGateway {
                 close: tick.close,
             })
             .map_err(|err| {
-                self.drop_if_disconnected(&err);
+                self.drop_if_disconnected(&client, &err);
                 map_err(err)
             })
     }
@@ -154,15 +212,69 @@ impl IbkrGateway for AppIbkrGateway {
 
 fn map_err(err: IbkrNetError) -> IbkrPortError {
     match err {
-        IbkrNetError::PacingLimit => IbkrPortError::RateLimited(err.to_string()),
-        IbkrNetError::Gateway { code, message } => match code {
-            162 if message.to_ascii_lowercase().contains("no data") => {
-                IbkrPortError::NoData(message)
+        IbkrNetError::PacingLimit => IbkrPortError::HistoryBusy,
+        IbkrNetError::Gateway { code, message } => {
+            let detail = message.to_ascii_lowercase();
+            match code {
+                2105 => IbkrPortError::HistoryOffline,
+                354 | 10168 | 10186 => IbkrPortError::Permission,
+                162 | 165 if detail.contains("permission") || detail.contains("not subscribed") => {
+                    IbkrPortError::Permission
+                }
+                162 | 165 if detail.contains("no data") || detail.contains("no historical") => {
+                    IbkrPortError::NoData(message)
+                }
+                162 if detail.contains("pacing") => IbkrPortError::RateLimited(message),
+                162 if detail.contains("timed out") || detail.contains("timeout") => {
+                    IbkrPortError::Transient(message)
+                }
+                420 => IbkrPortError::RateLimited(message),
+                200 => IbkrPortError::UnknownSymbol(message),
+                -1 => IbkrPortError::Malformed(message),
+                1100 | 1300 | 2103 => IbkrPortError::Unavailable(message),
+                _ => IbkrPortError::Refused(format!("{code} — {message}")),
             }
-            162 | 420 => IbkrPortError::RateLimited(message),
-            200 => IbkrPortError::UnknownSymbol(message),
-            _ => IbkrPortError::Unavailable(format!("IBKR error {code}: {message}")),
-        },
+        }
+        IbkrNetError::Disconnected
+        | IbkrNetError::Io(_)
+        | IbkrNetError::Wire(degenview_ibkr_wire::WireError::Io(_)) => {
+            IbkrPortError::Transient(err.to_string())
+        }
         other => IbkrPortError::Unavailable(other.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn historical_service_errors_are_not_all_pacing_violations() {
+        let classify = |message: &str| {
+            map_err(IbkrNetError::Gateway {
+                code: 162,
+                message: message.into(),
+            })
+        };
+        assert!(matches!(
+            classify("No market data permissions for TSLA"),
+            IbkrPortError::Permission
+        ));
+        assert!(matches!(
+            classify("HMDS query returned no data"),
+            IbkrPortError::NoData(_)
+        ));
+        assert!(matches!(
+            classify("Historical data request pacing violation"),
+            IbkrPortError::RateLimited(_)
+        ));
+        assert!(matches!(
+            classify("HMDS request timed out"),
+            IbkrPortError::Transient(_)
+        ));
+        assert!(matches!(
+            classify("query cancelled"),
+            IbkrPortError::Refused(_)
+        ));
     }
 }

@@ -92,6 +92,7 @@ pub(super) struct Chart {
     /// The `restated` of the version `candles` were read at.
     candles_restated: u64,
     pub(super) inbox: Option<Receiver<Result<Fetched, ProviderError>>>,
+    cached_preview: Option<Receiver<Vec<Kline>>>,
     /// What is known of the history behind the oldest candle, and the request for it, if any.
     pub(super) older: OlderHistory,
     pub(super) older_inbox: Option<OlderRequest>,
@@ -225,6 +226,7 @@ impl Chart {
             data_version: Default::default(),
             candles_restated: 0,
             inbox: None,
+            cached_preview: None,
             older: OlderHistory::default(),
             older_inbox: None,
             fetch_generation: Arc::new(AtomicU64::new(0)),
@@ -409,6 +411,7 @@ impl Chart {
         self.series_gap_since_ms = None;
         self.data_as_of_ms = None;
         self.error = None;
+        self.cached_preview = None;
         self.inbox = None;
         self.loading = false;
         self.last_data_ms = None;
@@ -509,12 +512,27 @@ impl Chart {
 
         let generation = self.fetch_generation.fetch_add(1, Ordering::AcqRel) + 1;
         let current = Arc::downgrade(&self.fetch_generation);
+        let preview = if source == DataSource::Ibkr && self.candles.is_empty() {
+            let (tx, rx) = mpsc::channel();
+            self.cached_preview = Some(rx);
+            Some(tx)
+        } else {
+            self.cached_preview = None;
+            None
+        };
         service::work_queue::submit_for_market(source, &self.symbol, move || {
             if !current
                 .upgrade()
                 .is_some_and(|state| state.load(Ordering::Acquire) == generation)
             {
                 return;
+            }
+            if let Some(preview) = preview {
+                let cached = service::ibkr_history::preview(&market, timeframe, count as usize);
+                if !cached.is_empty() {
+                    let _ = preview.send(cached);
+                    repaint.request_repaint();
+                }
             }
             let result = if choices.is_empty() {
                 service::fetch_klines_live(&market, timeframe, count).map(|live| Fetched {
@@ -624,6 +642,17 @@ impl Chart {
 
     /// How often the source is asked for candles while it answers.
     fn refresh_cadence(&self) -> Duration {
+        if self.source == DataSource::Ibkr
+            && let Some(period) = service::ibkr_refresh_interval()
+        {
+            if self.error.is_none()
+                && let (Some(tf), Some(last)) = (self.data_timeframe, self.candles.last())
+                && let Some(early) = service::ibkr_rollover(&self.venue_symbol(), tf, last)
+            {
+                return period.min(early);
+            }
+            return period;
+        }
         let since_push = self.live.map(|mark| mark.age());
         rationed_poll(self.source, &self.symbol, since_push, SLOW_REFRESH_INTERVAL)
             .unwrap_or(REFRESH_INTERVAL)
@@ -672,10 +701,11 @@ impl Chart {
             && self.inbox.is_none()
             && (self.has_news()
                 || self.last_fetch.elapsed() >= self.refresh_after(crate::clock::now_ms()))
-            && !self
-                .error
-                .as_ref()
-                .is_some_and(ProviderError::is_unsupported_interval)
+            && !self.error.as_ref().is_some_and(|error| {
+                error.is_unsupported_interval()
+                    || (self.source == DataSource::Ibkr
+                        && matches!(error.kind, ErrorKind::NotInPlan | ErrorKind::UnknownSymbol))
+            })
     }
 
     /// Tells the card whether the user's series on it has gone quiet. A provider's market says
@@ -687,7 +717,12 @@ impl Chart {
                 evaluate_freshness((series, DataSource::Custom), known, now_ms) == Freshness::Stale
             })
         });
-        self.chart.set_stale(stale);
+        self.chart.set_stale(
+            stale
+                || (self.source == DataSource::Ibkr
+                    && !self.candles.is_empty()
+                    && (self.last_data_ms.is_none() || self.error.is_some())),
+        );
     }
 
     /// Whether the user's series on the chart changed since it was last read.
@@ -774,10 +809,11 @@ impl Chart {
         // Near the oldest candle, ahead of the user once, while the scripts on the chart have
         // fewer candles than they are meant to run over, or for a replay that starts further back.
         let short_for_replay = self.replay_wants_older(timeframe, replay_cut);
+        let auto = self.source != DataSource::Ibkr || service::ibkr_auto_backfill();
         let wanted = self.older.should_request(
             crate::service::pages_back(self.source, timeframe),
-            self.chart.near_oldest_bar()
-                || self.older.untouched()
+            (self.chart.near_oldest_bar() && (auto || self.chart.scrolled_back() > 0.0))
+                || (auto && self.older.untouched())
                 || market::history::short_for_scripts(
                     self.chart.runs_scripts()
                         || self
@@ -841,11 +877,27 @@ impl Chart {
             Err(error) if matches!(error.kind, ErrorKind::NoData | ErrorKind::NoOlderData) => {
                 self.older.arrived(0);
             }
+            Err(error)
+                if self.source == DataSource::Ibkr
+                    && matches!(error.kind, ErrorKind::NotInPlan | ErrorKind::UnknownSymbol) =>
+            {
+                self.older.arrived(0);
+            }
             Err(_) => self.older.failed(Instant::now()),
         }
     }
 
     pub(super) fn receive_fetch(&mut self, timeframe: Timeframe) {
+        if let Some(rx) = &self.cached_preview
+            && let Ok(cached) = rx.try_recv()
+            && self.candles.is_empty()
+        {
+            // Preview only. Do not stamp an arrival or publish a current price to alerts.
+            self.candles = cached;
+            self.chart.set_timeframe(timeframe);
+            self.chart.set_stale(true);
+            self.cached_preview = None;
+        }
         let Some(receiver) = &self.inbox else {
             return;
         };
@@ -856,6 +908,7 @@ impl Chart {
         };
 
         self.loading = false;
+        self.cached_preview = None;
         self.inbox = None;
         match result {
             Ok(fetched) => {
@@ -906,6 +959,10 @@ impl Chart {
                 if self.source.restates_history(&self.symbol) && error.kind == ErrorKind::NoData {
                     self.candles.clear();
                     self.reset_history();
+                }
+                if self.source == DataSource::Ibkr {
+                    // A slow failure can outlast the refresh period. Back off from completion.
+                    self.last_fetch = Instant::now();
                 }
                 self.error = Some(error);
             }
@@ -1416,6 +1473,29 @@ mod tests {
         chart.inbox = Some(receiver);
         chart.loading = true;
         chart.receive_fetch(Timeframe::MINUTE_1);
+    }
+
+    #[test]
+    fn ibkr_offline_preview_does_not_publish_a_fresh_price() {
+        let mut chart = Chart::blank(1, "TSLA", DataSource::Ibkr);
+        let (tx, rx) = mpsc::channel();
+        chart.cached_preview = Some(rx);
+        tx.send(vec![candle(100, 2.0)]).unwrap();
+        answer_fetch(
+            &mut chart,
+            Err(ProviderError::new(
+                DataSource::Ibkr,
+                ErrorKind::HistoryOffline,
+            )),
+        );
+        chart.mark_stale(NOW);
+        assert_eq!(chart.candles.len(), 1);
+        assert!(chart.chart.shown_stale());
+        assert!(chart.last_data_ms.is_none() && chart.data_as_of_ms.is_none());
+        answer_fetch(&mut chart, Ok(vec![candle(100, 3.0)]));
+        chart.mark_stale(NOW);
+        assert!(!chart.chart.shown_stale());
+        assert_eq!(chart.candles[0].close, 3.0);
     }
 
     #[test]

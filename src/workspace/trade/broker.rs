@@ -119,7 +119,7 @@ impl ChartWorkspace {
                 )
             };
             if live.order_entry.is_some() {
-                let quote = backend.quote(market);
+                let quote = backend.chart_quote(market);
                 live.bid = quote.as_ref().and_then(|q| q.bid).map(format);
                 live.ask = quote.as_ref().and_then(|q| q.ask).map(format);
             } else {

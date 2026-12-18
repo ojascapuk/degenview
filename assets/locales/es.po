@@ -25936,3 +25936,23 @@ msgstr "TWS Paper (7497)"
 #: src/ui/settings/broker_words.rs
 msgid "Untick Read-Only API if you want to place, edit or cancel orders from DegenView, and keep Allow connections from localhost only ticked."
 msgstr "Desmarca Read-Only API si quieres enviar, editar o cancelar órdenes desde DegenView, y mantén marcado Allow connections from localhost only."
+
+#: src/service/provider_message.rs
+msgid "IB Gateway reports that the US historical data service is disconnected."
+msgstr "IB Gateway indica que se ha perdido la conexión con el servicio de datos históricos de EE. UU."
+
+#: src/service/provider_message.rs
+msgid "IB Gateway did not return historical prices within {seconds} s."
+msgstr "IB Gateway no devolvió precios históricos en {seconds} s."
+
+#: src/service/provider_message.rs
+msgid "Cannot connect to IB Gateway on local port {port}."
+msgstr "No se puede conectar con IB Gateway a través del puerto local {port}."
+
+#: src/service/provider_message.rs
+msgid "DegenView is waiting for an IBKR history request slot."
+msgstr "DegenView está esperando para solicitar datos históricos a IBKR."
+
+#: src/service/provider_message.rs
+msgid "IBKR temporarily limited data requests."
+msgstr "IBKR ha limitado temporalmente las solicitudes de datos."

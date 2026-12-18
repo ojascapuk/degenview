@@ -283,3 +283,7 @@ request descriptions for the checklist.
 * The shared widgets of the paper ticket were not extracted: the live ticket builds from `kit`
   controls, so paper trading is untouched. The one shared change is the pill's hit testing in
   `paper_chart_trading::marker`, which now also reads a click on the ✕ that lands on the pill's body.
+
+## Interactive Brokers
+
+See [IB Gateway market data](ibkr-gateway.md) for local connection settings, request limits and the read-only historical data diagnostic.

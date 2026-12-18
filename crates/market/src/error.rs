@@ -35,6 +35,13 @@ pub type Statuses = &'static [(u16, ErrorKind)];
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ErrorKind {
+    /// IB Gateway is reachable but the US history farm is offline.
+    HistoryOffline,
+    /// The local scheduler could not dispatch before its deadline.
+    HistoryBusy,
+    GatewayConnection(u16),
+    /// The provider missed the configured history deadline.
+    HistoryTimeout(u64),
     /// The provider said too many requests: HTTP 429 or a code of its own envelope.
     RateLimited,
     /// The provider refuses this client with a 403: its country is not served, or it asked too
@@ -50,7 +57,9 @@ pub enum ErrorKind {
     /// The provider does not know the market the request named.
     UnknownSymbol,
     /// No candle of the venue reaches this timeframe: it is never answered with a nearby one.
-    Unsupported { timeframe: Timeframe },
+    Unsupported {
+        timeframe: Timeframe,
+    },
     /// The venue serves candles by length only, not by a time range.
     NoTimeRange,
     /// The provider has nothing for this market, or nothing in the range asked. Requests for the
@@ -59,7 +68,10 @@ pub enum ErrorKind {
     /// The provider has candles for this market, but none older than the ones held.
     NoOlderData,
     /// Alpaca's free plan serves no bars of this symbol on this feed.
-    NotOnFeed { symbol: String, feed: String },
+    NotOnFeed {
+        symbol: String,
+        feed: String,
+    },
     /// The request failed, or the provider answered a status the venue gives no meaning to.
     Transport(http::Error),
     /// The provider answered with something other than what it documents.
@@ -179,7 +191,11 @@ impl ProviderError {
     /// failure or the provider's own refusal is not.
     pub fn is_transient(&self) -> bool {
         match &self.kind {
-            ErrorKind::RateLimited => true,
+            ErrorKind::RateLimited
+            | ErrorKind::GatewayConnection(_)
+            | ErrorKind::HistoryBusy
+            | ErrorKind::HistoryOffline
+            | ErrorKind::HistoryTimeout(_) => true,
             ErrorKind::Transport(error) => error.is_transient(),
             _ => false,
         }

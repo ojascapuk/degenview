@@ -207,3 +207,27 @@ fn deleting_the_candles_keeps_what_was_spent() {
     assert_eq!(archive.requests_since(DataSource::Tiingo, 0).unwrap(), 1);
     assert_eq!(archive.downloaded_since(DataSource::Tiingo, 0).unwrap(), 1);
 }
+
+#[test]
+fn ibkr_cache_eviction_limits_rows_and_moves_the_coverage_boundary() {
+    let mut db = CandleArchiveStore::in_memory().unwrap();
+    let series = SeriesKey {
+        source: DataSource::Ibkr,
+        ..key("TSLA")
+    };
+    let bars: Vec<_> = (1..=10).map(|t| candle(t, 2.)).collect();
+    db.store(
+        &series,
+        &bars,
+        Some(Span {
+            start_ms: 1,
+            end_ms: 11,
+        }),
+    )
+    .unwrap();
+    db.trim_cache(&series, 2, 4, 1_048_576).unwrap();
+    assert_eq!(db.candles(&series, 0, 11, 20).unwrap(), bars[6..]);
+    assert_eq!(db.coverage(&series).unwrap().unwrap().start_ms, 7);
+    db.trim_cache(&series, 9, 4, 1_048_576).unwrap();
+    assert_eq!(db.candles(&series, 0, 11, 20).unwrap(), bars[8..]);
+}

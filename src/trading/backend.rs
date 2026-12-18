@@ -40,6 +40,12 @@ pub trait TradingBackend: Send + Sync {
     /// reads them on demand keeps doing so; call it every frame they are drawn.
     fn quote(&self, market: &MarketRef) -> Option<QuoteView>;
 
+    /// Displayed chart prices can come from a separate market-data stream.
+    /// Order tickets and previews still use the broker quote.
+    fn chart_quote(&self, market: &MarketRef) -> Option<QuoteView> {
+        self.quote(market)
+    }
+
     /// Every order the venue knows of, working and finished, newest first.
     fn orders(&self) -> Vec<OrderRow>;
 

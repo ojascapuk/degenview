@@ -27915,3 +27915,23 @@ msgstr ""
 msgctxt "window button"
 msgid "Minimize"
 msgstr ""
+
+#: src/service/provider_message.rs
+msgid "IB Gateway reports that the US historical data service is disconnected."
+msgstr ""
+
+#: src/service/provider_message.rs
+msgid "IB Gateway did not return historical prices within {seconds} s."
+msgstr ""
+
+#: src/service/provider_message.rs
+msgid "Cannot connect to IB Gateway on local port {port}."
+msgstr ""
+
+#: src/service/provider_message.rs
+msgid "DegenView is waiting for an IBKR history request slot."
+msgstr ""
+
+#: src/service/provider_message.rs
+msgid "IBKR temporarily limited data requests."
+msgstr ""

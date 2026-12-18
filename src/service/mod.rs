@@ -10,6 +10,7 @@ pub mod discovery;
 pub mod editor_theme;
 pub mod fundamentals;
 pub mod fx;
+pub(crate) mod ibkr_history;
 pub mod image;
 pub mod keychain;
 pub mod liquidation;
@@ -43,6 +44,50 @@ use degenview_market_core::exchange::Exchange;
 use degenview_market_core::market::cmc::LatestReading;
 use degenview_market_core::market::oanda::OandaCredentials;
 use degenview_market_core::{DataSource, Kline, Listing, PmSeries, Timeframe, VenueSymbol};
+
+/// Read only what the market connection has already received. Never open a socket on a frame.
+pub(crate) fn ibkr_quote(symbol: &str) -> Option<net::ibkr::TickQuote> {
+    wiring::ibkr::market().prices(symbol).map(|(tick, _)| tick)
+}
+
+pub(crate) fn ibkr_quote_interval() -> Option<std::time::Duration> {
+    let cfg = net::ibkr::IbkrConfig::cached()?;
+    (cfg.streaming && matches!(cfg.market_data_type, 1 | 3))
+        .then(|| std::time::Duration::from_millis(cfg.stream_poll_ms))
+}
+
+pub(crate) fn ibkr_trade(symbol: &str) -> Option<(i64, f64)> {
+    let cfg = net::ibkr::IbkrConfig::cached()?;
+    if !cfg.streaming || cfg.history.what_to_show.wire_name() != "TRADES" {
+        return None;
+    }
+    wiring::ibkr::market().prices(symbol)?.1
+}
+
+/// Once a trade crosses a bucket boundary, ask history for the new candle
+/// promptly, while respecting the configured duplicate request window.
+pub(crate) fn ibkr_rollover(
+    symbol: &VenueSymbol,
+    tf: Timeframe,
+    last: &Kline,
+) -> Option<std::time::Duration> {
+    let (ms, _) = ibkr_trade(symbol.as_str())?;
+    let grid = symbol.grid();
+    if grid.is_open(ms) && grid.bucket_start_ms(tf, ms) > last.open_time {
+        return Some(std::time::Duration::from_secs(
+            net::ibkr::IbkrConfig::cached()?.duplicate_secs,
+        ));
+    }
+    None
+}
+
+pub fn ibkr_auto_backfill() -> bool {
+    net::ibkr::IbkrConfig::cached().is_some_and(|cfg| cfg.cache.auto_backfill)
+}
+
+pub fn ibkr_refresh_interval() -> Option<std::time::Duration> {
+    net::ibkr::IbkrConfig::cached_refresh()
+}
 
 /// Configures or clears the loopback IB Gateway endpoint used for `DataSource::Ibkr` market data.
 pub fn set_ibkr_market_endpoint(endpoint: Option<net::ibkr::IbkrEndpoint>) {
@@ -198,6 +243,9 @@ pub fn fetch_candles(request: &CandleRequest<'_>) -> Result<Vec<Kline>, Provider
             normalize(candles)
         })
     };
+    if source == DataSource::Ibkr {
+        return ibkr_history::fetch(request, false, fetch);
+    }
     let Span::Latest(limit) = request.span else {
         return fetch(request);
     };
@@ -212,6 +260,16 @@ pub fn fetch_candles(request: &CandleRequest<'_>) -> Result<Vec<Kline>, Provider
         Some(policy) => cache::fetch(symbol, timeframe, limit as u32, policy, tail),
         None => tail(limit as u32),
     }
+}
+
+fn chart_page(request: &CandleRequest<'_>) -> Result<Vec<Kline>, ProviderError> {
+    if request.symbol.source() == DataSource::Ibkr
+        && let degenview_market::venue::candles::Candles::Ranged(source) =
+            for_source(DataSource::Ibkr).candles()
+    {
+        return ibkr_history::fetch(request, true, |req| source.fetch_page(req));
+    }
+    fetch_candles(request)
 }
 
 /// The newest `limit` candles of the market `symbol` names on `source`: [`fetch_candles`] for a
@@ -239,6 +297,15 @@ pub fn glance_klines(
     timeframe: Timeframe,
     limit: u32,
 ) -> Result<Vec<Kline>, ProviderError> {
+    if source == DataSource::Ibkr {
+        let bars =
+            ibkr_history::preview(&VenueSymbol::new(source, symbol), timeframe, limit as usize);
+        return if bars.is_empty() {
+            Err(ProviderError::new(source, ErrorKind::NoData))
+        } else {
+            Ok(bars)
+        };
+    }
     let Some(kept) = for_source(source).kept() else {
         return fetch_klines(source, symbol, timeframe, limit);
     };
@@ -280,7 +347,7 @@ pub fn fetch_klines_live(
     limit: u32,
 ) -> Result<LiveCandles, ProviderError> {
     chart_series::fetch(symbol, timeframe, limit, || {
-        let candles = fetch_candles(&CandleRequest::latest(symbol, timeframe, limit as usize))?;
+        let candles = chart_page(&CandleRequest::latest(symbol, timeframe, limit as usize))?;
         let bars = symbol
             .plan(timeframe)
             .filter(|plan| !plan.is_native() && streams_candles(symbol.listing()))

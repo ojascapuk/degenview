@@ -342,6 +342,8 @@ pub static SCRIPTS: WorkQueue = WorkQueue::new(4);
 struct Lanes {
     /// Candle fetches, and any job with no more particular home.
     general: WorkQueue,
+    // IBKR history can wait for a slot or for the local Gateway.
+    ibkr: WorkQueue,
     /// Searches the user is typing into run apart from candle fetches, so a picker never waits
     /// behind a busy chart; a rate-limited provider's search still takes that provider's lane.
     searches: WorkQueue,
@@ -370,6 +372,7 @@ impl Lanes {
     const fn new() -> Self {
         Self {
             general: WorkQueue::new(4),
+            ibkr: WorkQueue::new(4),
             searches: WorkQueue::new(4),
             coingecko: WorkQueue::new(1),
             geckoterminal: WorkQueue::new(1),
@@ -385,6 +388,9 @@ impl Lanes {
     /// The workers that suit requests to `source`'s provider: a lane of their own where its host
     /// keeps a schedule (the lane of that schedule), else the general workers.
     fn of(&self, source: DataSource) -> &WorkQueue {
+        if source == DataSource::Ibkr {
+            return &self.ibkr;
+        }
         if source == DataSource::Formula {
             return &self.formula;
         }
@@ -675,6 +681,11 @@ mod tests {
         }
         // A budget a minute: candles on workers of their own, so that a wait holds up no other
         // provider's, and searches (which never wait) on the search ones.
+        assert!(std::ptr::eq(lanes.of(DataSource::Ibkr), &lanes.ibkr));
+        assert!(std::ptr::eq(
+            lanes.of_search(DataSource::Ibkr),
+            &lanes.searches
+        ));
         let alpaca = lanes.of(DataSource::Alpaca);
         assert!(std::ptr::eq(alpaca, &lanes.alpaca));
         assert!(std::ptr::eq(
@@ -694,10 +705,12 @@ mod tests {
         });
         assert!(matches!(poll_until(&mut pending), Some(Ok(true))));
         // An unlimited provider keeps the general workers, and its searches the search ones.
-        for source in DataSource::ALL
-            .into_iter()
-            .filter(|source| !matches!(source, DataSource::Alpaca | DataSource::Formula))
-        {
+        for source in DataSource::ALL.into_iter().filter(|source| {
+            !matches!(
+                source,
+                DataSource::Alpaca | DataSource::Ibkr | DataSource::Formula
+            )
+        }) {
             let limited = [
                 DataSource::CoinGecko,
                 DataSource::DexScreener,

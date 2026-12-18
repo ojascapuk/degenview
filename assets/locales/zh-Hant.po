@@ -25870,3 +25870,23 @@ msgstr "TWS 模擬 (7497)"
 #: src/ui/settings/broker_words.rs
 msgid "Untick Read-Only API if you want to place, edit or cancel orders from DegenView, and keep Allow connections from localhost only ticked."
 msgstr "若要從 DegenView 下單、改單或撤單，請取消勾選 Read-Only API，並維持勾選 Allow connections from localhost only。"
+
+#: src/service/provider_message.rs
+msgid "IB Gateway reports that the US historical data service is disconnected."
+msgstr "IB Gateway 回報美國市場歷史資料服務已中斷連線。"
+
+#: src/service/provider_message.rs
+msgid "IB Gateway did not return historical prices within {seconds} s."
+msgstr "IB Gateway 未在 {seconds} 秒內傳回歷史價格。"
+
+#: src/service/provider_message.rs
+msgid "Cannot connect to IB Gateway on local port {port}."
+msgstr "無法透過本機連接埠 {port} 連線至 IB Gateway。"
+
+#: src/service/provider_message.rs
+msgid "DegenView is waiting for an IBKR history request slot."
+msgstr "DegenView 正在等候向 IBKR 要求歷史資料。"
+
+#: src/service/provider_message.rs
+msgid "IBKR temporarily limited data requests."
+msgstr "IBKR 暫時限制了資料要求次數。"

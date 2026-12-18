@@ -18,10 +18,77 @@ pub struct IbkrTick {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum IbkrPortError {
     NotConfigured,
+    Permission,
+    Connection(u16),
+    HistoryTimeout(u64),
+    HistoryOffline,
+    HistoryBusy,
+    Transient(String),
+    Malformed(String),
+    Refused(String),
     RateLimited(String),
     NoData(String),
     UnknownSymbol(String),
     Unavailable(String),
+}
+
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(rename_all = "UPPERCASE")]
+pub enum HistoryPrices {
+    Trades,
+    Midpoint,
+    Bid,
+    Ask,
+}
+
+impl HistoryPrices {
+    pub fn wire_name(self) -> &'static str {
+        match self {
+            Self::Trades => "TRADES",
+            Self::Midpoint => "MIDPOINT",
+            Self::Bid => "BID",
+            Self::Ask => "ASK",
+        }
+    }
+}
+
+/// Limits for one history page and for a complete multi-page read.
+#[derive(Clone, Copy, Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HistoryPolicy {
+    pub minute_days: i64,
+    pub short_days: i64,
+    pub five_minute_days: i64,
+    pub quarter_hour_days: i64,
+    pub half_hour_days: i64,
+    pub hour_days: i64,
+    pub day_years: i64,
+    pub week_years: i64,
+    pub month_years: i64,
+    pub regular_hours: bool,
+    pub what_to_show: HistoryPrices,
+    pub retries: usize,
+    pub max_pages: usize,
+}
+
+impl HistoryPolicy {
+    pub fn valid(self) -> bool {
+        [
+            self.minute_days,
+            self.short_days,
+            self.five_minute_days,
+            self.quarter_hour_days,
+            self.half_hour_days,
+            self.hour_days,
+        ]
+        .iter()
+        .all(|days| (1..=30).contains(days))
+            && [self.day_years, self.week_years, self.month_years]
+                .iter()
+                .all(|years| (1..=10).contains(years))
+            && self.retries <= 3
+            && (1..=1000).contains(&self.max_pages)
+    }
 }
 
 /// What the IBKR market venue needs from the local IB Gateway / TWS connection.
@@ -31,6 +98,8 @@ pub trait IbkrGateway: Send + Sync {
 
     /// Calls `reqMatchingSymbols` (msg 81 -> msg 79).
     fn matching_symbols(&self, pattern: &str) -> Result<Vec<SymbolMatch>, IbkrPortError>;
+
+    fn history_policy(&self) -> Result<HistoryPolicy, IbkrPortError>;
 
     /// Calls `reqHistoricalData` (msg 20 -> msg 17).
     fn historical_bars(

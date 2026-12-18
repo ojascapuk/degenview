@@ -15,9 +15,7 @@ use self::mapping::{map_net_error, symbol_of};
 use crate::service::net::ibkr::{IbkrClient, IbkrEndpoint, is_loopback_host};
 use degenview_brokers::error::{BrokerError, ErrorKind, Result};
 use degenview_brokers::{Broker, BrokerId, Connection, Credentials, Descriptor, Env, MarketRef, ProductId, ProductResolution};
-use std::time::Duration;
 
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const DEFAULT_PORT_LIVE: u16 = 4001;
 const DEFAULT_PORT_PAPER: u16 = 4002;
 const DEFAULT_CLIENT_ID: i32 = 10;
@@ -104,7 +102,8 @@ fn open_connection(
         port: endpoint.port,
         client_id: endpoint.client_id.saturating_add(1),
     };
-    let client = IbkrClient::connect(endpoint, CONNECT_TIMEOUT).map_err(|err| {
+    let config = crate::service::net::ibkr::IbkrConfig::get().map_err(BrokerError::invalid)?;
+    let client = IbkrClient::connect(endpoint, config).map_err(|err| {
         if matches!(err, crate::service::net::ibkr::IbkrNetError::Gateway { .. }) {
             map_net_error(err)
         } else {

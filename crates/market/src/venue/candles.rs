@@ -75,6 +75,11 @@ pub trait CandleSource: Send + Sync {
     /// The candles `request` names, oldest first.
     fn fetch_candles(&self, request: &CandleRequest<'_>) -> Result<Vec<Kline>, ProviderError>;
 
+    /// A chart can show one page immediately and prefetch older pages on its own worker.
+    fn fetch_page(&self, request: &CandleRequest<'_>) -> Result<Vec<Kline>, ProviderError> {
+        self.fetch_candles(request)
+    }
+
     /// The most candles of one of the venue's own lengths one request reaches back to, however
     /// many it asks for: `usize::MAX` where it pages to any count. None where that is not one
     /// number (the venue serves a window of its own). Whoever puts the answers of two requests

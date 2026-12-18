@@ -1,0 +1,16 @@
+[
+  {
+    "kind": "fixed",
+    "rank": 6,
+    "text": {
+      "en": "IBKR charts reuse locally saved prices and share history requests to avoid unnecessary rate limits.",
+      "de": "IBKR-Charts nutzen lokal gespeicherte Kurse und bündeln Anfragen, um das Abruflimit seltener zu erreichen.",
+      "es": "Los gráficos de IBKR reutilizan los precios guardados en el equipo y comparten solicitudes de datos históricos para evitar alcanzar el límite.",
+      "hi": "IBKR चार्ट डिवाइस पर सहेजे गए भाव का दोबारा उपयोग करते हैं और एक ही अनुरोध से कई चार्ट का इतिहास लेते हैं, ताकि अनुरोध सीमा कम बार आए।",
+      "pl": "Wykresy IBKR korzystają z cen zapisanych na urządzeniu i łączą zapytania o historię, aby rzadziej osiągać limit.",
+      "ru": "Графики IBKR используют сохранённые на устройстве цены и объединяют запросы истории, чтобы реже достигать лимита.",
+      "zh-Hant": "IBKR 圖表會重複使用本機儲存的價格，並共用歷史資料要求，減少觸及要求上限的情況。",
+      "zh": "IBKR 图表会复用本地保存的价格，并合并历史数据请求，减少触发请求限制的情况。"
+    }
+  }
+]

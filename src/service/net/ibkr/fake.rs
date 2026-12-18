@@ -28,7 +28,13 @@ struct FakeOrder {
 #[derive(Default)]
 pub struct FakeState {
     pub read_only: bool,
+    pub history_requests: usize,
+    pub split_history: bool,
+    pub hold_history: bool,
+    pub cancelled_history: Option<i32>,
     pub pacing_error_on_history: bool,
+    pub connectivity_loss_on_history: bool,
+    pub malformed_history_frame: bool,
     pub premature_request: bool,
     pub saw_market_data_type: bool,
     orders: BTreeMap<i32, FakeOrder>,
@@ -114,7 +120,10 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<FakeState>>, stop: Arc<
         let payload = match read_frame(&mut stream) {
             Ok(p) => p,
             Err(degenview_ibkr_wire::WireError::Io(err))
-                if matches!(err.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) =>
+                if matches!(
+                    err.kind(),
+                    io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                ) =>
             {
                 continue;
             }
@@ -138,6 +147,8 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<FakeState>>, stop: Arc<
                 std::thread::sleep(std::time::Duration::from_millis(25));
                 send(&mut stream, &["9", "1", "100"]);
                 send(&mut stream, &["15", "1", "DU1234567"]);
+                send(&mut stream, &["4", "2", "-1", "2106", "OK:ushmds"]);
+                send(&mut stream, &["4", "2", "-1", "2104", "OK:usfarm"]);
                 api_ready = true;
             }
             // REQ_MARKET_DATA_TYPE
@@ -205,9 +216,37 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<FakeState>>, stop: Arc<
                 );
                 send(&mut stream, &["52", "1", req_id]);
             }
+            "25" => {
+                let mut state = lock(&state);
+                state.cancelled_history = fields[2].parse().ok();
+                state.hold_history = false;
+                drop(state);
+                send(&mut stream, &["17", fields[2], "start", "end", "0"]);
+            }
             // REQ_HISTORICAL_DATA
             "20" => {
+                lock(&state).history_requests += 1;
                 let req_id = fields[1];
+                if lock(&state).hold_history {
+                    continue;
+                }
+                if lock(&state).connectivity_loss_on_history {
+                    send(
+                        &mut stream,
+                        &[
+                            "4",
+                            "2",
+                            "-1",
+                            "1100",
+                            "Connectivity between IBKR and Trader Workstation has been lost.",
+                        ],
+                    );
+                    continue;
+                }
+                if lock(&state).malformed_history_frame {
+                    send(&mut stream, &["17", req_id, "start", "end", "1", "bad-ts"]);
+                    continue;
+                }
                 if lock(&state).pacing_error_on_history {
                     send(
                         &mut stream,
@@ -221,40 +260,72 @@ fn handle_client(mut stream: TcpStream, state: Arc<Mutex<FakeState>>, stop: Arc<
                     );
                     continue;
                 }
-                send(
-                    &mut stream,
-                    &[
-                        "17",
-                        req_id,
-                        "20261217 09:30:00",
-                        "20261218 16:00:00",
-                        "2",
-                        "1734442200",
-                        "190.00",
-                        "192.00",
-                        "189.50",
-                        "191.25",
-                        "10000",
-                        "190.80",
-                        "50",
-                        "1734528600",
-                        "191.30",
-                        "193.00",
-                        "191.00",
-                        "192.75",
-                        "12500",
-                        "192.10",
-                        "62",
-                    ],
-                );
+                let stream_history = fields[fields.len() - 2] == "1";
+                let fields = &[
+                    "17",
+                    req_id,
+                    "20261217 09:30:00",
+                    "20261218 16:00:00",
+                    "2",
+                    "1734442200",
+                    "190.00",
+                    "192.00",
+                    "189.50",
+                    "191.25",
+                    "10000",
+                    "190.80",
+                    "50",
+                    "1734528600",
+                    "191.30",
+                    "193.00",
+                    "191.00",
+                    "192.75",
+                    "12500",
+                    "192.10",
+                    "62",
+                ];
+                if lock(&state).split_history {
+                    let frame = encode_message(fields).unwrap();
+                    write_raw(&mut stream, &frame[..8]).unwrap();
+                    // Simulate a stalled payload after the length and first few bytes.
+                    std::thread::sleep(std::time::Duration::from_millis(350));
+                    write_raw(&mut stream, &frame[8..]).unwrap();
+                } else {
+                    send(&mut stream, fields);
+                }
+                if stream_history {
+                    send(
+                        &mut stream,
+                        &[
+                            "90",
+                            req_id,
+                            "1",
+                            "1734528600",
+                            "191.30",
+                            "193",
+                            "191",
+                            "192.88",
+                            "13000",
+                            "192.10",
+                        ],
+                    );
+                }
             }
-            // REQ_MKT_DATA (snapshot)
+            // REQ_MKT_DATA
             "1" => {
                 let req_id = fields[2];
                 send(&mut stream, &["1", "6", req_id, "1", "192.70", "5", "0"]);
                 send(&mut stream, &["1", "6", req_id, "2", "192.75", "8", "0"]);
                 send(&mut stream, &["1", "6", req_id, "4", "192.73", "1", "0"]);
-                send(&mut stream, &["57", "1", req_id]);
+                if fields[fields.len() - 3] == "0" {
+                    send(&mut stream, &["4", "2", req_id, "10167", "Delayed", ""]);
+                    send(&mut stream, &["1", "6", req_id, "66", "192.80", "5", "0"]);
+                    send(&mut stream, &["1", "6", req_id, "67", "192.85", "5", "0"]);
+                    send(&mut stream, &["1", "6", req_id, "68", "192.83", "5", "0"]);
+                    send(&mut stream, &["46", "6", req_id, "88", "1797614209"]);
+                } else {
+                    send(&mut stream, &["57", "1", req_id]);
+                }
             }
             // PLACE_ORDER
             "3" => {

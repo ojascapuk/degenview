@@ -49,6 +49,12 @@ pub fn decimal_from_f64(value: f64) -> Option<Decimal> {
     Decimal::try_from(value).ok().map(|d| d.normalize())
 }
 
+fn retry_after_ms() -> Option<u64> {
+    crate::service::net::ibkr::IbkrConfig::get()
+        .ok()
+        .map(|cfg| cfg.retry_after_secs * 1000)
+}
+
 pub fn map_net_error(err: IbkrNetError) -> BrokerError {
     match err {
         IbkrNetError::NonLoopbackHost(host) => BrokerError::new(
@@ -57,7 +63,7 @@ pub fn map_net_error(err: IbkrNetError) -> BrokerError {
         ),
         IbkrNetError::PacingLimit => BrokerError::new(
             ErrorKind::RateLimited {
-                retry_after_ms: Some(15_000),
+                retry_after_ms: retry_after_ms(),
             },
             "IB Gateway pacing limit reached; wait briefly and retry.",
         ),
@@ -80,8 +86,10 @@ pub fn map_net_error(err: IbkrNetError) -> BrokerError {
 
 fn map_gateway_code(code: i32, message: String) -> BrokerError {
     let kind = match code {
+        162 if message.to_ascii_lowercase().contains("permission") => ErrorKind::Permission,
+        162 if !message.to_ascii_lowercase().contains("pacing") => ErrorKind::Rejected,
         162 | 420 => ErrorKind::RateLimited {
-            retry_after_ms: Some(10_000),
+            retry_after_ms: retry_after_ms(),
         },
         200 | 321 => ErrorKind::Invalid,
         201 | 202 | 203 | 399 | 10147 => ErrorKind::Rejected,

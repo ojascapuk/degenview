@@ -181,6 +181,98 @@ impl CandleArchiveStore {
         transaction.commit()
     }
 
+    /// A downloaded cache page replaces its interval, including candles the vendor
+    /// withdrew. An isolated request for an old range must not displace the current tail.
+    pub fn store_cache(
+        &mut self,
+        key: &SeriesKey,
+        candles: &[Kline],
+        span: Span,
+        latest: bool,
+    ) -> rusqlite::Result<()> {
+        let tx = Transaction::new_unchecked(&self.connection, TransactionBehavior::Immediate)?;
+        let previous = self.coverage(key)?;
+        if let Some(old) = previous
+            && ((!latest && span.end_ms < old.start_ms) || (latest && old.end_ms > span.end_ms))
+        {
+            return Ok(());
+        }
+        let id = put(&tx, key, &[])?;
+        tx.execute(
+            "DELETE FROM candle WHERE series=?1 AND open_time>=?2 AND open_time<?3",
+            params![id, span.start_ms, span.end_ms],
+        )?;
+        put(&tx, key, candles)?;
+        let joined = match previous {
+            Some(old) if old.start_ms <= span.end_ms && span.start_ms <= old.end_ms => Span {
+                start_ms: old.start_ms.min(span.start_ms),
+                end_ms: old.end_ms.max(span.end_ms),
+            },
+            _ => span,
+        };
+        tx.execute(
+            "UPDATE series SET covered_from=?2,covered_to=?3 WHERE id=?1",
+            params![id, joined.start_ms, joined.end_ms],
+        )?;
+        tx.commit()
+    }
+
+    /// Evict the oldest rows in a regenerable, single-provider archive. Never run
+    /// this against the permanent archive. SQLite reuses freed pages on later writes.
+    pub fn trim_cache(
+        &mut self,
+        key: &SeriesKey,
+        since: i64,
+        keep: usize,
+        max_bytes: u64,
+    ) -> rusqlite::Result<()> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let Some(id) = transaction
+            .query_row(
+                "SELECT id FROM series WHERE source=?1 AND symbol=?2 AND length=?3",
+                params![key.source.watchlist_slug(), key.symbol, key.length.label()],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?
+        else {
+            return Ok(());
+        };
+        transaction.execute(
+            "DELETE FROM candle WHERE series=?1 AND open_time < ?2",
+            params![id, since],
+        )?;
+        transaction.execute("DELETE FROM candle WHERE series=?1 AND open_time <=
+            (SELECT open_time FROM candle WHERE series=?1 ORDER BY open_time DESC LIMIT 1 OFFSET ?2)",params![id,keep as i64])?;
+        transaction.execute("UPDATE series SET covered_from=MAX(covered_from,(SELECT MIN(open_time) FROM candle WHERE series=?1)) WHERE id=?1",[id])?;
+        let used:u64=transaction.query_row("SELECT (page_count-freelist_count)*page_size FROM pragma_page_count, pragma_freelist_count, pragma_page_size",[],|r|r.get::<_,i64>(0))? as u64;
+        if used > max_bytes {
+            // Evict cold series as units so no holes appear inside a covered interval.
+            let oldest: Option<i64> = transaction
+                .query_row(
+                    "SELECT id FROM series WHERE id != ?1 ORDER BY covered_to LIMIT 1",
+                    [id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(old) = oldest {
+                transaction.execute("DELETE FROM candle WHERE series=?1", [old])?;
+                transaction.execute("DELETE FROM series WHERE id=?1", [old])?;
+            } else {
+                let count: i64 = transaction.query_row(
+                    "SELECT COUNT(*) FROM candle WHERE series=?1",
+                    [id],
+                    |r| r.get(0),
+                )?;
+                let remove = ((used - max_bytes) * count as u64 / used + 1) as i64;
+                transaction.execute("DELETE FROM candle WHERE series=?1 AND open_time IN (SELECT open_time FROM candle WHERE series=?1 ORDER BY open_time LIMIT ?2)",params![id,remove])?;
+                transaction.execute("UPDATE series SET covered_from=(SELECT MIN(open_time) FROM candle WHERE series=?1) WHERE id=?1",[id])?;
+            }
+        }
+        transaction.commit()
+    }
+
     /// Replaces the candle of `key` that opens at `open_time` with what `merge` makes of the one
     /// stored and the span downloaded; `None` leaves it. The write lock is taken before they are
     /// read, so a download by the alert agent cannot land between the read and the write.

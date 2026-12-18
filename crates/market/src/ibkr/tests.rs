@@ -27,7 +27,10 @@ fn unconfigured_gateway_reports_missing_key_for_candles_search_and_quotes() {
     let quotes = venue
         .quotes()
         .expect("ibkr serves quotes")
-        .fetch_quotes(Market::Spot, &[QuoteRequest::plain(DataSource::Ibkr, "AAPL")])
+        .fetch_quotes(
+            Market::Spot,
+            &[QuoteRequest::plain(DataSource::Ibkr, "AAPL")],
+        )
         .expect("quotes outcome");
     assert_eq!(quotes.outcome.failed.len(), 1);
     assert_eq!(quotes.outcome.failed[0].1.kind, ErrorKind::MissingKey);
@@ -147,4 +150,112 @@ fn search_filters_stocks_and_quotes_map_ticks() {
         Some(225.0)
     );
     assert!(fetched.outcome.rejected.contains("BAD"));
+}
+
+#[test]
+fn intraday_durations_are_clamped_and_search_prefers_usd_listing() {
+    let rig = Rig::new();
+    rig.ibkr.set_configured(true);
+    rig.ibkr.set_bars("AAPL", Ok(Vec::new()));
+    rig.ibkr.set_symbols(vec![
+        SymbolMatch {
+            con_id: 1,
+            symbol: "AAPL".to_owned(),
+            sec_type: "STK".to_owned(),
+            primary_exchange: "MEXI".to_owned(),
+            currency: "MXN".to_owned(),
+            description: "APPLE INC (MEX)".to_owned(),
+            derivative_sec_types: Vec::new(),
+        },
+        SymbolMatch {
+            con_id: 265598,
+            symbol: "AAPL".to_owned(),
+            sec_type: "STK".to_owned(),
+            primary_exchange: "NASDAQ".to_owned(),
+            currency: "USD".to_owned(),
+            description: "APPLE INC".to_owned(),
+            derivative_sec_types: Vec::new(),
+        },
+    ]);
+
+    let venue = Ibkr::new(&rig.context());
+    let sym = VenueSymbol::new(DataSource::Ibkr, "AAPL");
+    for tf in [
+        Timeframe::MINUTE_1,
+        Timeframe::MINUTE_15,
+        Timeframe::MINUTE_30,
+        Timeframe::HOUR_1,
+    ] {
+        venue
+            .candles()
+            .fetch(&CandleRequest::latest(&sym, tf, 500))
+            .expect("empty bars ok");
+    }
+    venue
+        .candles()
+        .fetch(&CandleRequest::latest(&sym, Timeframe::DAY_1, 3000))
+        .expect("empty bars ok");
+
+    let asked = rig.ibkr.asked_bars();
+    assert_eq!((asked[0].2.as_str(), asked[0].3.as_str()), ("1 D", "1 min"));
+    assert_eq!(
+        (asked[1].2.as_str(), asked[1].3.as_str()),
+        ("14 D", "15 mins")
+    );
+    assert_eq!(
+        (asked[2].2.as_str(), asked[2].3.as_str()),
+        ("30 D", "30 mins")
+    );
+    assert_eq!(
+        (asked[3].2.as_str(), asked[3].3.as_str()),
+        ("30 D", "30 mins")
+    );
+    assert_eq!((asked[4].2.as_str(), asked[4].3.as_str()), ("1 Y", "1 day"));
+
+    let found = venue.search().search_tickers("AAPL").expect("search");
+    assert_eq!(found.hits.len(), 1);
+    assert_eq!(found.hits[0].symbol, "AAPL — APPLE INC");
+}
+
+#[test]
+fn history_pages_retry_smaller_and_stop_at_the_exclusive_cursor() {
+    use crate::venue::candles::CandleSource;
+    use degenview_market_core::lock::lock;
+    let rig = Rig::new();
+    rig.ibkr.set_configured(true);
+    let venue = Ibkr::new(&rig.context());
+    let sym = VenueSymbol::new(DataSource::Ibkr, "TSLA");
+    let bar = |minute: i64| Bar {
+        time_ms: 1_730_730_600_000 + minute * 60_000,
+        open: 2.0,
+        high: 3.0,
+        low: 1.0,
+        close: 2.0,
+        volume: 1.0,
+    };
+    let request = CandleRequest::latest(&sym, Timeframe::MINUTE_5, 500);
+    lock(&rig.ibkr.pages).extend([
+        Err(IbkrPortError::HistoryTimeout(90)),
+        Ok(vec![bar(15), bar(10)]),
+        Ok(vec![bar(5), bar(10)]),
+        Ok(vec![bar(5)]),
+    ]);
+    let candles = venue.fetch_candles(&request).unwrap();
+    assert_eq!(
+        candles.iter().map(|c| c.open_time).collect::<Vec<_>>(),
+        [bar(5).time_ms, bar(10).time_ms, bar(15).time_ms]
+    );
+    let asked = rig.ibkr.asked_bars();
+    assert_eq!(asked.len(), 4);
+    assert_eq!(asked[0].2, "5 D");
+    assert_eq!(asked[1].2, "3 D");
+    assert!(asked[1].1.is_empty());
+    assert!(asked[3].1 < asked[2].1);
+    lock(&rig.ibkr.pages).extend([Ok(vec![bar(10)]), Err(IbkrPortError::Permission)]);
+    assert_eq!(venue.fetch_page(&request).unwrap().len(), 1);
+    assert_eq!(
+        venue.fetch_candles(&request).unwrap_err().kind,
+        ErrorKind::NotInPlan
+    );
+    assert_eq!(rig.ibkr.asked_bars().len(), 6);
 }

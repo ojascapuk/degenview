@@ -198,7 +198,17 @@ pub struct GatewayError {
 impl GatewayError {
     /// Informational market-data / HMDS farm status notices (not failures).
     pub fn is_info(&self) -> bool {
-        matches!(self.code, 2103..=2108 | 2119 | 2158)
+        matches!(self.code, 2104 | 2106 | 2107 | 2108 | 2119 | 2158)
+    }
+
+    /// TWS / IB Gateway lost connectivity to IBKR servers (`1100` / `1300`).
+    pub fn is_connectivity_loss(&self) -> bool {
+        matches!(self.code, 1100 | 1300)
+    }
+
+    /// Historical Market Data Service (HMDS) farm connection is broken (`2105`).
+    pub fn is_hmds_broken(&self) -> bool {
+        self.code == 2105
     }
 
     /// Historical data pacing violation (code 162).

@@ -362,6 +362,7 @@ pub struct FakeIbkr {
     symbols: Mutex<Vec<degenview_ibkr_wire::types::SymbolMatch>>,
     bars: Mutex<HashMap<String, Result<Vec<degenview_ibkr_wire::types::Bar>, IbkrPortError>>>,
     ticks: Mutex<HashMap<String, Result<IbkrTick, IbkrPortError>>>,
+    pub pages: Mutex<VecDeque<Result<Vec<degenview_ibkr_wire::types::Bar>, IbkrPortError>>>,
     asked_bars: Mutex<Vec<(String, String, String, String)>>,
 }
 
@@ -414,6 +415,11 @@ impl IbkrGateway for FakeIbkr {
             .collect())
     }
 
+    fn history_policy(&self) -> Result<super::ibkr::HistoryPolicy, IbkrPortError> {
+        let cfg: Value = serde_json::from_str(include_str!("../../../../assets/ibkr.json")).unwrap();
+        Ok(serde_json::from_value(cfg["history"].clone()).unwrap())
+    }
+
     fn historical_bars(
         &self,
         contract: &degenview_ibkr_wire::types::Contract,
@@ -432,6 +438,7 @@ impl IbkrGateway for FakeIbkr {
             duration.to_owned(),
             bar_size.to_owned(),
         ));
+        if let Some(result) = lock(&self.pages).pop_front() {return result;}
         lock(&self.bars)
             .get(&contract.symbol.to_uppercase())
             .cloned()

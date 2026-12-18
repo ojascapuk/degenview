@@ -80,6 +80,24 @@ fn gateway_error_classifies_info_pacing_not_found_and_read_only() {
     };
     assert!(info.is_info());
     assert!(!info.is_pacing());
+    assert!(!info.is_connectivity_loss());
+    assert!(!info.is_hmds_broken());
+
+    let hmds_broken = GatewayError {
+        req_id: -1,
+        code: 2105,
+        message: "HMDS data farm connection is broken:ushmds".to_owned(),
+    };
+    assert!(!hmds_broken.is_info());
+    assert!(hmds_broken.is_hmds_broken());
+
+    let lost = GatewayError {
+        req_id: -1,
+        code: 1100,
+        message: "Connectivity between IBKR and Trader Workstation has been lost.".to_owned(),
+    };
+    assert!(!lost.is_info());
+    assert!(lost.is_connectivity_loss());
 
     let pacing = GatewayError {
         req_id: 7,
@@ -126,6 +144,7 @@ fn encode_place_order_carries_what_if_and_order_ref() {
     assert_eq!(fields[0], "3");
     assert_eq!(fields[1], "101");
     assert_eq!(fields[3], "AAPL");
+    assert_eq!(fields[6], "0");
     assert!(fields.contains(&"dv-client-42"));
     assert!(fields.contains(&"185.50"));
     // Compare v176 (has faProfile), v178 (no faProfile), and v183 (+customerAccount/pro)

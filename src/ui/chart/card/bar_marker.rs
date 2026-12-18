@@ -65,7 +65,6 @@ impl ChartCard {
     }
 
     /// How many bars the view is scrolled back from the newest.
-    #[cfg(test)]
     pub fn scrolled_back(&self) -> f64 {
         self.viewport.horizontal.right_offset
     }

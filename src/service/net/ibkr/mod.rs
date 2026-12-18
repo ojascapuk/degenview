@@ -4,12 +4,17 @@
 //! Connections are restricted to loopback hosts (`127.0.0.1`, `::1`, `localhost`) so unencrypted
 //! TWS protocol traffic never leaves the machine.
 
+mod config;
+mod history;
+mod quotes;
+pub use config::IbkrConfig;
+pub(crate) use quotes::Prices;
 #[cfg(test)]
 pub(crate) mod fake;
 #[cfg(test)]
 mod tests;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -22,7 +27,7 @@ use degenview_ibkr_wire::WireError;
 use degenview_ibkr_wire::decode::{Incoming, decode_handshake, decode_message};
 use degenview_ibkr_wire::encode::{self, HistoricalDataParams};
 use degenview_ibkr_wire::frame::{
-    MIN_SERVER_VERSION, encode_handshake_request, read_frame, write_raw,
+    MIN_SERVER_VERSION, encode_handshake_request, read_frame, split_fields, write_raw,
 };
 use degenview_ibkr_wire::types::{
     AccountSummaryMsg, Bar, CommissionMsg, Contract, ContractDetailsInfo, ExecutionMsg,
@@ -30,11 +35,6 @@ use degenview_ibkr_wire::types::{
     SymbolMatch,
 };
 use degenview_market_core::lock::lock;
-
-const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
-const READ_POLL_TIMEOUT: Duration = Duration::from_millis(250);
-const HISTORICAL_WINDOW: Duration = Duration::from_secs(600);
-const MAX_HISTORICAL_PER_WINDOW: usize = 60;
 
 /// Loopback target for IB Gateway (`4001` live / `4002` paper) or TWS (`7496` live / `7497` paper).
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -89,7 +89,7 @@ pub enum IbkrNetError {
     Timeout(&'static str),
     #[error("IB Gateway connection closed")]
     Disconnected,
-    #[error("IB Gateway historical data pacing limit reached (60 requests per 10 minutes)")]
+    #[error("IB Gateway historical data pacing limit reached")]
     PacingLimit,
 }
 
@@ -139,6 +139,12 @@ type PendingExecutions = (
 
 #[derive(Default)]
 struct Router {
+    prices: HashMap<i32, quotes::Subscription>,
+    streams: HashMap<i32, history::Subscription>,
+    streaming_refused: bool,
+    backend_down: Option<GatewayError>,
+    us_history: Option<Result<(), GatewayError>>,
+    us_quotes: Option<Result<(), GatewayError>>,
     symbol_samples: HashMap<i32, Sender<Result<Vec<SymbolMatch>, GatewayError>>>,
     contract_details: HashMap<i32, PendingList<ContractDetailsInfo>>,
     historical: HashMap<i32, Sender<Result<Vec<Bar>, GatewayError>>>,
@@ -161,7 +167,8 @@ struct SharedState {
     last_error: Mutex<Option<String>>,
     ready: (Mutex<ReadyState>, Condvar),
     router: Mutex<Router>,
-    historical_pacer: Mutex<VecDeque<Instant>>,
+    farm_changed: Condvar,
+    history: history::Scheduler,
 }
 
 impl SharedState {
@@ -178,6 +185,7 @@ impl SharedState {
 
 /// Active loopback TCP session with TWS or IB Gateway.
 pub struct IbkrClient {
+    pub config: IbkrConfig,
     writer: Mutex<TcpStream>,
     stream_ctl: TcpStream,
     shared: Arc<SharedState>,
@@ -189,12 +197,14 @@ pub struct IbkrClient {
 impl IbkrClient {
     /// Connects to a loopback IB Gateway/TWS socket, performs the `API\0` handshake, sends
     /// `startApi`, and waits for `NextValidId` and `ManagedAccounts`.
-    pub fn connect(endpoint: IbkrEndpoint, timeout: Duration) -> Result<Self, IbkrNetError> {
+    pub fn connect(endpoint: IbkrEndpoint, config: IbkrConfig) -> Result<Self, IbkrNetError> {
         let addr = resolve_loopback_addr(&endpoint.host, endpoint.port)?;
-        let mut stream = TcpStream::connect_timeout(&addr, timeout)?;
+        let mut stream =
+            TcpStream::connect_timeout(&addr, Duration::from_secs(config.connect_secs))?;
         stream.set_nodelay(true)?;
+        let timeout = Duration::from_secs(config.handshake_secs);
         stream.set_read_timeout(Some(timeout))?;
-        stream.set_write_timeout(Some(timeout))?;
+        stream.set_write_timeout(Some(Duration::from_secs(config.write_secs)))?;
 
         write_raw(&mut stream, &encode_handshake_request())?;
         let hs_payload = read_frame(&mut stream)?;
@@ -206,8 +216,9 @@ impl IbkrClient {
             )));
         }
 
-        // Short read timeout lets the reader thread observe `stop` without hanging on shutdown.
-        stream.set_read_timeout(Some(READ_POLL_TIMEOUT))?;
+        // A timeout halfway through read_exact would discard a partial frame. Drop shuts
+        // down both socket halves to wake the reader, even when no data is arriving.
+        stream.set_read_timeout(None)?;
         let mut reader_stream = stream.try_clone()?;
         let stream_ctl = stream.try_clone()?;
 
@@ -223,7 +234,8 @@ impl IbkrClient {
             last_error: Mutex::new(None),
             ready: (Mutex::new(ReadyState::default()), Condvar::new()),
             router: Mutex::new(Router::default()),
-            historical_pacer: Mutex::new(VecDeque::new()),
+            farm_changed: Condvar::new(),
+            history: history::Scheduler::default(),
         });
 
         let reader_shared = Arc::clone(&shared);
@@ -232,6 +244,7 @@ impl IbkrClient {
             .spawn(move || reader_loop(&mut reader_stream, &reader_shared))?;
 
         let client = Self {
+            config,
             writer: Mutex::new(stream),
             stream_ctl,
             shared,
@@ -242,7 +255,7 @@ impl IbkrClient {
 
         client.wait_until_ready(timeout)?;
         // IB Gateway refuses API messages arriving before `startApi` is accepted.
-        client.send_frame(&encode::req_market_data_type(3)?)?;
+        client.send_frame(&encode::req_market_data_type(config.market_data_type)?)?;
         Ok(client)
     }
 
@@ -302,9 +315,14 @@ impl IbkrClient {
             lock(&self.shared.router).symbol_samples.remove(&req_id);
             return Err(err);
         }
-        recv_or_cleanup(rx, DEFAULT_REQUEST_TIMEOUT, "symbol samples", || {
-            lock(&self.shared.router).symbol_samples.remove(&req_id);
-        })
+        recv_or_cleanup(
+            rx,
+            Duration::from_secs(self.config.search_secs),
+            "symbol samples",
+            || {
+                lock(&self.shared.router).symbol_samples.remove(&req_id);
+            },
+        )
     }
 
     pub fn contract_details(
@@ -320,9 +338,14 @@ impl IbkrClient {
             lock(&self.shared.router).contract_details.remove(&req_id);
             return Err(err);
         }
-        recv_or_cleanup(rx, DEFAULT_REQUEST_TIMEOUT, "contract details", || {
-            lock(&self.shared.router).contract_details.remove(&req_id);
-        })
+        recv_or_cleanup(
+            rx,
+            Duration::from_secs(self.config.contract_secs),
+            "contract details",
+            || {
+                lock(&self.shared.router).contract_details.remove(&req_id);
+            },
+        )
     }
 
     pub fn historical_bars(
@@ -334,12 +357,8 @@ impl IbkrClient {
         what_to_show: &str,
         use_rth: bool,
     ) -> Result<Vec<Bar>, IbkrNetError> {
-        self.record_historical_request()?;
-        let req_id = self.shared.next_req_id();
-        let (tx, rx) = mpsc::channel();
-        lock(&self.shared.router).historical.insert(req_id, tx);
-        let frame = encode::req_historical_data(&HistoricalDataParams {
-            req_id,
+        self.request_history(HistoricalDataParams {
+            req_id: self.shared.next_req_id(),
             contract,
             end_date_time,
             duration,
@@ -347,35 +366,33 @@ impl IbkrClient {
             what_to_show,
             use_rth,
             keep_up_to_date: false,
-        })?;
-        if let Err(err) = self.send_frame(&frame) {
-            lock(&self.shared.router).historical.remove(&req_id);
-            return Err(err);
-        }
-        recv_or_cleanup(rx, Duration::from_secs(30), "historical bars", || {
-            lock(&self.shared.router).historical.remove(&req_id);
         })
     }
 
     pub fn snapshot_quote(&self, contract: &Contract) -> Result<TickQuote, IbkrNetError> {
         let req_id = self.shared.next_req_id();
         let (tx, rx) = mpsc::channel();
-        lock(&self.shared.router)
+        self.market_router(false)?
             .quotes
             .insert(req_id, (TickQuote::default(), tx));
         if let Err(err) = self.send_frame(&encode::req_mkt_data(req_id, contract, true)?) {
             lock(&self.shared.router).quotes.remove(&req_id);
             return Err(err);
         }
-        recv_or_cleanup(rx, DEFAULT_REQUEST_TIMEOUT, "snapshot quote", || {
-            lock(&self.shared.router).quotes.remove(&req_id);
-            let _ = encode::cancel_mkt_data(req_id).and_then(|f| {
-                self.send_frame(&f).map_err(|e| match e {
-                    IbkrNetError::Wire(w) => w,
-                    other => WireError::Io(io::Error::other(other.to_string())),
-                })
-            });
-        })
+        recv_or_cleanup(
+            rx,
+            Duration::from_secs(self.config.quote_secs),
+            "snapshot quote",
+            || {
+                lock(&self.shared.router).quotes.remove(&req_id);
+                let _ = encode::cancel_mkt_data(req_id).and_then(|f| {
+                    self.send_frame(&f).map_err(|e| match e {
+                        IbkrNetError::Wire(w) => w,
+                        other => WireError::Io(io::Error::other(other.to_string())),
+                    })
+                });
+            },
+        )
     }
 
     /// Evaluates margin and commission impact (`whatIf = true`) without placing an order.
@@ -400,9 +417,14 @@ impl IbkrClient {
             lock(&self.shared.router).what_if.remove(&order_id);
             return Err(err);
         }
-        recv_or_cleanup(rx, DEFAULT_REQUEST_TIMEOUT, "whatIf order preview", || {
-            lock(&self.shared.router).what_if.remove(&order_id);
-        })
+        recv_or_cleanup(
+            rx,
+            Duration::from_secs(self.config.preview_secs),
+            "whatIf order preview",
+            || {
+                lock(&self.shared.router).what_if.remove(&order_id);
+            },
+        )
     }
 
     /// Places a new order using a freshly allocated order ID.
@@ -445,9 +467,14 @@ impl IbkrClient {
             lock(&self.shared.router).open_orders = None;
             return Err(err);
         }
-        recv_or_cleanup(rx, DEFAULT_REQUEST_TIMEOUT, "open orders", || {
-            lock(&self.shared.router).open_orders = None;
-        })
+        recv_or_cleanup(
+            rx,
+            Duration::from_secs(self.config.account_secs),
+            "open orders",
+            || {
+                lock(&self.shared.router).open_orders = None;
+            },
+        )
     }
 
     pub fn executions(
@@ -463,9 +490,14 @@ impl IbkrClient {
             lock(&self.shared.router).executions.remove(&req_id);
             return Err(err);
         }
-        recv_or_cleanup(rx, DEFAULT_REQUEST_TIMEOUT, "executions", || {
-            lock(&self.shared.router).executions.remove(&req_id);
-        })
+        recv_or_cleanup(
+            rx,
+            Duration::from_secs(self.config.account_secs),
+            "executions",
+            || {
+                lock(&self.shared.router).executions.remove(&req_id);
+            },
+        )
     }
 
     pub fn positions(&self) -> Result<Vec<PositionMsg>, IbkrNetError> {
@@ -479,9 +511,14 @@ impl IbkrClient {
             lock(&self.shared.router).positions = None;
             return Err(err);
         }
-        let result = recv_or_cleanup(rx, DEFAULT_REQUEST_TIMEOUT, "positions", || {
-            lock(&self.shared.router).positions = None;
-        });
+        let result = recv_or_cleanup(
+            rx,
+            Duration::from_secs(self.config.account_secs),
+            "positions",
+            || {
+                lock(&self.shared.router).positions = None;
+            },
+        );
         let _ = encode::cancel_positions().map(|f| self.send_frame(&f));
         result
     }
@@ -497,27 +534,55 @@ impl IbkrClient {
             lock(&self.shared.router).account_summary.remove(&req_id);
             return Err(err);
         }
-        let result = recv_or_cleanup(rx, DEFAULT_REQUEST_TIMEOUT, "account summary", || {
-            lock(&self.shared.router).account_summary.remove(&req_id);
-        });
+        let result = recv_or_cleanup(
+            rx,
+            Duration::from_secs(self.config.account_secs),
+            "account summary",
+            || {
+                lock(&self.shared.router).account_summary.remove(&req_id);
+            },
+        );
         let _ = encode::cancel_account_summary(req_id).map(|f| self.send_frame(&f));
         result
     }
 
-    fn record_historical_request(&self) -> Result<(), IbkrNetError> {
-        let now = Instant::now();
-        let mut pacer = lock(&self.shared.historical_pacer);
-        while pacer
-            .front()
-            .is_some_and(|at| now.saturating_duration_since(*at) > HISTORICAL_WINDOW)
-        {
-            pacer.pop_front();
+    // The venue currently requests SMART US stocks. Other regional status messages
+    // cannot prove that the US farm is ready. Older gateways may omit status entirely.
+    fn market_router(
+        &self,
+        history: bool,
+    ) -> Result<std::sync::MutexGuard<'_, Router>, IbkrNetError> {
+        let (router, _) = self
+            .shared
+            .farm_changed
+            .wait_timeout_while(
+                lock(&self.shared.router),
+                Duration::from_millis(self.config.farm_wait_ms),
+                |r| {
+                    self.is_connected()
+                        && r.backend_down.is_none()
+                        && if history {
+                            r.us_history.is_none()
+                        } else {
+                            r.us_quotes.is_none()
+                        }
+                },
+            )
+            .unwrap_or_else(|e| e.into_inner());
+        if !self.is_connected() {
+            return Err(IbkrNetError::Disconnected);
         }
-        if pacer.len() >= MAX_HISTORICAL_PER_WINDOW {
-            return Err(IbkrNetError::PacingLimit);
+        if let Some(err) = &router.backend_down {
+            return Err(err.clone().into());
         }
-        pacer.push_back(now);
-        Ok(())
+        if let Some(Err(err)) = if history {
+            &router.us_history
+        } else {
+            &router.us_quotes
+        } {
+            return Err(err.clone().into());
+        }
+        Ok(router)
     }
 
     fn send_frame(&self, bytes: &[u8]) -> Result<(), IbkrNetError> {
@@ -569,14 +634,21 @@ fn reader_loop(stream: &mut TcpStream, shared: &SharedState) {
             Ok(payload) => match decode_message(&payload) {
                 Ok(msg) => dispatch_incoming(msg, shared),
                 Err(err) => {
-                    *lock(&shared.last_error) = Some(err.to_string());
+                    let message = err.to_string();
+                    *lock(&shared.last_error) = Some(message.clone());
+                    if let Some(req_id) = extract_req_id(&payload) {
+                        let gw_err = GatewayError {
+                            req_id,
+                            code: -1,
+                            message: format!("wire decode error: {message}"),
+                        };
+                        let mut router = lock(&shared.router);
+                        if let Some(unmatched) = route_req_error(&mut router, gw_err) {
+                            broadcast(&mut router.subscribers, GatewayEvent::Error(unmatched));
+                        }
+                    }
                 }
             },
-            Err(WireError::Io(err))
-                if matches!(err.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock) =>
-            {
-                continue;
-            }
             Err(err) => {
                 break err.to_string();
             }
@@ -596,6 +668,7 @@ fn reader_loop(stream: &mut TcpStream, shared: &SharedState) {
         cvar.notify_all();
     }
     let mut router = lock(&shared.router);
+    shared.farm_changed.notify_all();
     // Drop pending request channels so blocked callers fail with Disconnected instead of timing out.
     router.symbol_samples.clear();
     router.contract_details.clear();
@@ -606,10 +679,7 @@ fn reader_loop(stream: &mut TcpStream, shared: &SharedState) {
     router.what_if.clear();
     router.open_orders = None;
     router.positions = None;
-    broadcast(
-        &mut router.subscribers,
-        GatewayEvent::Disconnected(reason),
-    );
+    broadcast(&mut router.subscribers, GatewayEvent::Disconnected(reason));
 }
 
 fn dispatch_incoming(msg: Incoming, shared: &SharedState) {
@@ -632,7 +702,10 @@ fn dispatch_incoming(msg: Incoming, shared: &SharedState) {
             }
         }
         Incoming::ContractDetails { req_id, details } => {
-            if let Some((list, _)) = lock(shared.shared_router()).contract_details.get_mut(&req_id) {
+            if let Some((list, _)) = lock(shared.shared_router())
+                .contract_details
+                .get_mut(&req_id)
+            {
                 list.push(*details);
             }
         }
@@ -642,12 +715,19 @@ fn dispatch_incoming(msg: Incoming, shared: &SharedState) {
             }
         }
         Incoming::HistoricalData { req_id, bars } => {
-            if let Some(tx) = lock(&shared.router).historical.remove(&req_id) {
+            let mut router = lock(&shared.router);
+            if let Some(sub) = router.streams.get_mut(&req_id) {
+                sub.seed(&bars);
+            }
+            if let Some(tx) = router.historical.remove(&req_id) {
                 let _ = tx.send(Ok(bars));
             }
         }
         Incoming::HistoricalDataUpdate { req_id, bar } => {
             let mut router = lock(&shared.router);
+            if let Some(sub) = router.streams.get_mut(&req_id) {
+                sub.update(bar);
+            }
             broadcast(
                 &mut router.subscribers,
                 GatewayEvent::HistoricalBar { req_id, bar },
@@ -658,16 +738,16 @@ fn dispatch_incoming(msg: Incoming, shared: &SharedState) {
             tick_type,
             price,
         } => {
-            if price > 0.0
-                && let Some((quote, _)) = lock(&shared.router).quotes.get_mut(&req_id)
-            {
-                match tick_type {
-                    1 | 66 => quote.bid = Some(price),
-                    2 | 67 => quote.ask = Some(price),
-                    4 | 68 => quote.last = Some(price),
-                    9 | 75 => quote.close = Some(price),
-                    _ => {}
-                }
+            let mut router = lock(&shared.router);
+            if let Some(sub) = router.prices.get_mut(&req_id) {
+                sub.price(tick_type, price);
+            } else if let Some((quote, _)) = router.quotes.get_mut(&req_id) {
+                quote.update(tick_type, price);
+            }
+        }
+        Incoming::LastTimestamp { req_id, ms } => {
+            if let Some(sub) = lock(&shared.router).prices.get_mut(&req_id) {
+                sub.timestamp(ms);
             }
         }
         Incoming::TickSize { .. } => {}
@@ -741,42 +821,163 @@ fn dispatch_incoming(msg: Incoming, shared: &SharedState) {
             broadcast(&mut router.subscribers, GatewayEvent::OrderStatus(status));
         }
         Incoming::Error(err) => {
-            if err.is_info() {
-                return;
-            }
-            *lock(&shared.last_error) = Some(format!("{} ({})", err.message, err.code));
             let mut router = lock(&shared.router);
-            if let Some(tx) = router.symbol_samples.remove(&err.req_id) {
-                let _ = tx.send(Err(err));
-                return;
+            if router.streams.contains_key(&err.req_id) && !err.is_info() && err.code != 10167 {
+                if matches!(err.code, 321 | 354 | 10168 | 10186)
+                    || (err.code == 162 && err.message.to_lowercase().contains("permission"))
+                {
+                    router.streaming_refused = true;
+                }
+                router.streams.remove(&err.req_id);
             }
-            if let Some((_, tx)) = router.contract_details.remove(&err.req_id) {
-                let _ = tx.send(Err(err));
-                return;
+
+            let farm = err
+                .message
+                .rsplit_once(':')
+                .map(|(_, name)| name.trim().to_ascii_lowercase());
+            let us = farm.as_deref().is_none_or(|name| name.starts_with("us"));
+            match err.code {
+                _ if err.is_connectivity_loss() => {
+                    if err.code == 1300 {
+                        shared.connected.store(false, Ordering::Release);
+                    }
+                    router.streams.clear();
+                    shared.history.clear();
+                    router.backend_down = Some(err.clone());
+                    fail_all_waiters(&mut router, &err);
+                }
+                1101 | 1102 => {
+                    router.backend_down = None;
+                    if err.code == 1101 {
+                        router.prices.clear();
+                        // Requests are one-shot. The next fetch recreates lost subscriptions.
+                        router.us_history = None;
+                        router.us_quotes = None;
+                    }
+                }
+                2105 | 2106 | 2107 if us => {
+                    router.us_history = Some(if err.is_hmds_broken() {
+                        router.streams.clear();
+                        shared.history.clear();
+                        for (_, tx) in router.historical.drain() {
+                            let _ = tx.send(Err(err.clone()));
+                        }
+                        Err(err.clone())
+                    } else {
+                        Ok(())
+                    });
+                }
+                2103 | 2104 | 2108 if us => {
+                    router.us_quotes = Some(if err.code == 2103 {
+                        for (_, (_, tx)) in router.quotes.drain() {
+                            let _ = tx.send(Err(err.clone()));
+                        }
+                        Err(err.clone())
+                    } else {
+                        Ok(())
+                    });
+                }
+                // 10167 announces a switch to delayed quotes; ticks follow the notice.
+                2103..=2108 | 10167 => return,
+                _ if err.is_info() => return,
+                _ => {
+                    *lock(&shared.last_error) = Some(format!("{} ({})", err.message, err.code));
+                    if let Some(unmatched) = route_req_error(&mut router, err) {
+                        broadcast(&mut router.subscribers, GatewayEvent::Error(unmatched));
+                    }
+                    return;
+                }
             }
-            if let Some(tx) = router.historical.remove(&err.req_id) {
-                let _ = tx.send(Err(err));
-                return;
+            shared.farm_changed.notify_all();
+            if !err.is_info() {
+                broadcast(&mut router.subscribers, GatewayEvent::Error(err));
             }
-            if let Some((_, tx)) = router.quotes.remove(&err.req_id) {
-                let _ = tx.send(Err(err));
-                return;
-            }
-            if let Some((_, tx)) = router.account_summary.remove(&err.req_id) {
-                let _ = tx.send(Err(err));
-                return;
-            }
-            if let Some((_, _, tx)) = router.executions.remove(&err.req_id) {
-                let _ = tx.send(Err(err));
-                return;
-            }
-            if let Some(tx) = router.what_if.remove(&err.req_id) {
-                let _ = tx.send(Err(err));
-                return;
-            }
-            broadcast(&mut router.subscribers, GatewayEvent::Error(err));
         }
         Incoming::CurrentTime(_) | Incoming::Unknown(_) => {}
+    }
+}
+
+/// Extracts `req_id` from a partially-decoded IBKR frame so decode errors fail the caller fast
+/// instead of blocking until the request timeout expires.
+fn extract_req_id(payload: &[u8]) -> Option<i32> {
+    let fields = split_fields(payload).ok()?;
+    let msg_id: i32 = fields.first()?.parse().ok()?;
+    let req_idx = match msg_id {
+        // Unversioned frames with `req_id` right after `msg_id`: CONTRACT_DATA, EXEC_DETAILS,
+        // HISTORICAL_DATA, SYMBOL_SAMPLES, HISTORICAL_DATA_UPDATE.
+        10 | 11 | 17 | 79 | 90 => 1,
+        // Versioned frames with `req_id` at `fields[2]`.
+        1 | 2 | 4 | 52 | 55 | 57 | 63 | 64 => 2,
+        _ => return None,
+    };
+    fields.get(req_idx)?.parse().ok()
+}
+
+/// Routes a `req_id`-scoped gateway error to any matching pending waiter; returns `Some(err)` if
+/// no waiter matched.
+fn route_req_error(router: &mut Router, err: GatewayError) -> Option<GatewayError> {
+    if router.prices.remove(&err.req_id).is_some() {
+        return None;
+    }
+    if let Some(tx) = router.symbol_samples.remove(&err.req_id) {
+        let _ = tx.send(Err(err));
+        return None;
+    }
+    if let Some((_, tx)) = router.contract_details.remove(&err.req_id) {
+        let _ = tx.send(Err(err));
+        return None;
+    }
+    if let Some(tx) = router.historical.remove(&err.req_id) {
+        let _ = tx.send(Err(err));
+        return None;
+    }
+    if let Some((_, tx)) = router.quotes.remove(&err.req_id) {
+        let _ = tx.send(Err(err));
+        return None;
+    }
+    if let Some((_, tx)) = router.account_summary.remove(&err.req_id) {
+        let _ = tx.send(Err(err));
+        return None;
+    }
+    if let Some((_, _, tx)) = router.executions.remove(&err.req_id) {
+        let _ = tx.send(Err(err));
+        return None;
+    }
+    if let Some(tx) = router.what_if.remove(&err.req_id) {
+        let _ = tx.send(Err(err));
+        return None;
+    }
+    Some(err)
+}
+
+/// Fails every in-flight request waiter when IB Gateway reports upstream connectivity loss.
+fn fail_all_waiters(router: &mut Router, err: &GatewayError) {
+    for (_, tx) in router.symbol_samples.drain() {
+        let _ = tx.send(Err(err.clone()));
+    }
+    for (_, (_, tx)) in router.contract_details.drain() {
+        let _ = tx.send(Err(err.clone()));
+    }
+    for (_, tx) in router.historical.drain() {
+        let _ = tx.send(Err(err.clone()));
+    }
+    for (_, (_, tx)) in router.quotes.drain() {
+        let _ = tx.send(Err(err.clone()));
+    }
+    for (_, (_, tx)) in router.account_summary.drain() {
+        let _ = tx.send(Err(err.clone()));
+    }
+    for (_, (_, _, tx)) in router.executions.drain() {
+        let _ = tx.send(Err(err.clone()));
+    }
+    for (_, tx) in router.what_if.drain() {
+        let _ = tx.send(Err(err.clone()));
+    }
+    if let Some((_, tx)) = router.open_orders.take() {
+        let _ = tx.send(Err(err.clone()));
+    }
+    if let Some((_, tx)) = router.positions.take() {
+        let _ = tx.send(Err(err.clone()));
     }
 }
 

@@ -397,7 +397,7 @@ impl Connection for IbkrConnection {
                         });
                     }
 
-                    match rx.recv_timeout(Duration::from_millis(200)) {
+                    match rx.recv_timeout(Duration::from_millis(client.config.stream_poll_ms)) {
                         Ok(GatewayEvent::OpenOrder(msg)) => {
                             let order = live_order_from_open(&msg);
                             orders_by_id.insert(order.id.clone(), order.clone());
@@ -429,6 +429,9 @@ impl Connection for IbkrConnection {
                         Ok(GatewayEvent::Disconnected(reason)) => {
                             sink.event(StreamEvent::Disconnected { reason });
                             break;
+                        }
+                        Ok(GatewayEvent::Error(error)) if error.code == 1101 => {
+                            reconnect_flag.store(true, Ordering::Release);
                         }
                         Ok(_) => {}
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,

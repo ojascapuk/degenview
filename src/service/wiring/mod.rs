@@ -37,7 +37,7 @@ fn context() -> MarketContext {
         catalogs: Arc::default(),
         legs: Arc::new(legs::AppLegs),
         series: crate::service::custom::library(),
-        ibkr: Arc::new(ibkr::AppIbkrGateway::new()),
+        ibkr: ibkr::market().clone(),
     }
 }
 

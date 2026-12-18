@@ -285,7 +285,7 @@ fn push_contract(fields: &mut Vec<String>, contract: &Contract) {
     fields.push(
         contract
             .strike
-            .map_or_else(String::new, |strike| strike.to_string()),
+            .map_or_else(|| "0".to_owned(), |strike| strike.to_string()),
     );
     fields.push(contract.right.clone());
     fields.push(contract.multiplier.clone());

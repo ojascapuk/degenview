@@ -234,7 +234,7 @@ pub(crate) fn page(
     {
         return answer.result.clone();
     }
-    let result = super::fetch_candles(&CandleRequest::between(
+    let result = super::chart_page(&CandleRequest::between(
         market,
         timeframe,
         0,

@@ -24,6 +24,15 @@ impl ChartWorkspace {
             chart.mark_stale(crate::clock::now_ms());
             chart.receive_fetch(timeframe);
             chart.receive_older(timeframe);
+            if chart.source == DataSource::Ibkr
+                && chart.data_timeframe == Some(timeframe)
+                && let Some(interval) = service::ibkr_quote_interval()
+            {
+                ctx.request_repaint_after(interval);
+                if let Some((at_ms, price)) = service::ibkr_trade(&chart.symbol) {
+                    chart.apply_ibkr_trade(timeframe, at_ms, price);
+                }
+            }
             let cut = self.replay.cut_for(chart, shared);
             chart.request_older(timeframe, cut, ctx);
             if chart.refresh_due() {
@@ -322,6 +331,26 @@ impl ChartWorkspace {
 }
 
 impl Chart {
+    // A delayed timestamp predates the local fetch even when the trade is new.
+    // Let history open each bar and supply its volume, as for other price feeds.
+    fn apply_ibkr_trade(&mut self, timeframe: Timeframe, at_ms: i64, price: f64) {
+        if self.last_trade_ms.is_some_and(|drawn| at_ms <= drawn) || !self.grid().is_open(at_ms) {
+            return;
+        }
+        let seen = Kline {
+            open_time: at_ms,
+            close_time: at_ms,
+            open: price,
+            high: price,
+            low: price,
+            close: price,
+            volume: 0.0,
+        };
+        if market::live::extend_live(self.grid(), timeframe, &mut self.candles, &seen).is_some() {
+            self.last_trade_ms = Some(at_ms);
+        }
+    }
+
     /// Whether this chart takes its forming candle from its market's trades on a shared socket: a
     /// stock whose bar is real time at its length (never an option, whose own quotes carry the
     /// delay, nor a crypto source, which has a socket or poll of its own), on a source that has
@@ -891,6 +920,72 @@ mod tests {
         chart.candles = vec![held];
         workspace.charts.push(chart);
         now
+    }
+
+    #[test]
+    fn ibkr_delayed_trades_extend_only_their_own_bar() {
+        let tf = Timeframe::MINUTE_1;
+        let mut chart = Chart::blank(1, "TSLA", DataSource::Ibkr);
+        let at = session_now();
+        chart.fetch_began_ms = at + 900_000;
+        chart.candles.push(candle(at - 30_000, 100.0));
+        chart.apply_ibkr_trade(tf, at, 102.0);
+        chart.apply_ibkr_trade(tf, at - 1, 99.0);
+        chart.apply_ibkr_trade(tf, at + 60_000, 103.0);
+        assert_eq!(chart.candles.len(), 1);
+        let bar = &chart.candles[0];
+        assert_eq!(
+            (bar.open, bar.high, bar.low, bar.close, bar.volume),
+            (100., 102., 100., 102., 1.)
+        );
+
+        let daily = Timeframe::DAY_1;
+        chart.candles = vec![candle(chart.grid().bucket_start_ms(daily, at), 100.)];
+        chart.apply_ibkr_trade(daily, at + 1_000, 104.);
+        chart.apply_ibkr_trade(daily, at + 6 * 3_600_000, 110.);
+        assert_eq!(chart.candles[0].close, 104., "exclude after-hours prints");
+    }
+
+    #[test]
+    #[ignore = "read-only delayed TSLA tick check during US hours, requires DEGENVIEW_IBKR_PORT"]
+    fn live_ibkr_delayed_prices() {
+        let tf = Timeframe::MINUTE_5;
+        let mut chart = Chart::blank(1, "TSLA", DataSource::Ibkr);
+        chart.show_session_of(tf);
+        chart.candles = service::fetch_klines_live(&chart.venue_symbol(), tf, 500)
+            .unwrap()
+            .candles;
+        eprintln!("newest bar {:?}", chart.candles.last());
+        let start = Instant::now();
+        let mut initial = None;
+        while start.elapsed() < std::time::Duration::from_secs(45) {
+            if let Some(tick) = service::ibkr_quote("TSLA")
+                && let Some((ms, price)) = service::ibkr_trade("TSLA")
+                && let (Some(bid), Some(ask)) = (tick.bid, tick.ask)
+            {
+                let first = *initial.get_or_insert_with(|| {
+                    eprintln!("first {ms} bid {bid} ask {ask} last {price}");
+                    (ms, bid, ask, price)
+                });
+                if chart.grid().bucket_start_ms(tf, ms) > chart.candles.last().unwrap().open_time {
+                    chart.candles = service::fetch_klines_live(&chart.venue_symbol(), tf, 500)
+                        .unwrap()
+                        .candles;
+                }
+                chart.apply_ibkr_trade(tf, ms, price);
+                if ms > first.0
+                    && (bid, ask) != (first.1, first.2)
+                    && price != first.3
+                    && chart.last_trade_ms == Some(ms)
+                {
+                    assert_eq!(chart.candles.last().unwrap().close, price);
+                    eprintln!("updated {ms} bid {bid} ask {ask} chart close {price}");
+                    return;
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+        panic!("no changing quotes reached the forming bar");
     }
 
     #[test]

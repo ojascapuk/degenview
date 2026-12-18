@@ -7,7 +7,6 @@ mod search;
 #[cfg(test)]
 mod tests;
 
-use super::ports::clock::Clock;
 use super::ports::context::MarketContext;
 use super::ports::http::Error as HttpError;
 use super::ports::ibkr::{IbkrGateway, IbkrPortError};
@@ -23,14 +22,12 @@ use std::time::Duration;
 
 pub struct Ibkr {
     pub(super) gateway: Arc<dyn IbkrGateway>,
-    pub(super) clock: Arc<dyn Clock>,
 }
 
 impl Ibkr {
     pub fn new(context: &MarketContext) -> Self {
         Self {
             gateway: context.ibkr.clone(),
-            clock: context.clock.clone(),
         }
     }
 }
@@ -69,8 +66,28 @@ pub(super) fn map_port_error(error: IbkrPortError) -> ProviderError {
         IbkrPortError::UnknownSymbol(_) => {
             ProviderError::new(DataSource::Ibkr, ErrorKind::UnknownSymbol)
         }
-        IbkrPortError::Unavailable(message) => {
-            ProviderError::new(DataSource::Ibkr, ErrorKind::Transport(HttpError::Network(message)))
+        IbkrPortError::Connection(port) => {
+            ProviderError::new(DataSource::Ibkr, ErrorKind::GatewayConnection(port))
+        }
+        IbkrPortError::Permission => ProviderError::new(DataSource::Ibkr, ErrorKind::NotInPlan),
+        IbkrPortError::HistoryTimeout(seconds) => {
+            ProviderError::new(DataSource::Ibkr, ErrorKind::HistoryTimeout(seconds))
+        }
+        IbkrPortError::HistoryBusy => ProviderError::new(DataSource::Ibkr, ErrorKind::HistoryBusy),
+        IbkrPortError::HistoryOffline => {
+            ProviderError::new(DataSource::Ibkr, ErrorKind::HistoryOffline)
+        }
+        IbkrPortError::Malformed(message) => {
+            ProviderError::new(DataSource::Ibkr, ErrorKind::Malformed(message))
+        }
+        IbkrPortError::Refused(message) => {
+            ProviderError::new(DataSource::Ibkr, ErrorKind::Refused(Some(message)))
+        }
+        IbkrPortError::Transient(message) | IbkrPortError::Unavailable(message) => {
+            ProviderError::new(
+                DataSource::Ibkr,
+                ErrorKind::Transport(HttpError::Network(message)),
+            )
         }
     }
 }

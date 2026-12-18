@@ -31,6 +31,24 @@ fn transport_detail(error: &http::Error) -> String {
 pub fn message(error: &ProviderError) -> String {
     let provider = provider(error);
     match &error.kind {
+        ErrorKind::GatewayConnection(port) => tr!(
+            "Cannot connect to IB Gateway on local port {port}.",
+            port = port
+        ),
+        ErrorKind::HistoryBusy => {
+            tr!("DegenView is waiting for an IBKR history request slot.").to_owned()
+        }
+        ErrorKind::RateLimited if error.venue.source == DataSource::Ibkr => {
+            tr!("IBKR temporarily limited data requests.").to_owned()
+        }
+        ErrorKind::HistoryOffline => {
+            tr!("IB Gateway reports that the US historical data service is disconnected.")
+                .to_owned()
+        }
+        ErrorKind::HistoryTimeout(seconds) => tr!(
+            "IB Gateway did not return historical prices within {seconds} s.",
+            seconds = seconds
+        ),
         ErrorKind::RateLimited => tr!("Rate limited by the provider").to_owned(),
         ErrorKind::Blocked => tr!(
             "{provider} refused the request (HTTP 403): it is not available in every country, and it refuses a client that asks too often",

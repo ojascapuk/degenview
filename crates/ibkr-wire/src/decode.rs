@@ -18,6 +18,10 @@ pub struct ServerHandshake {
 /// Decoded incoming message from IB Gateway / TWS.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Incoming {
+    LastTimestamp {
+        req_id: i32,
+        ms: i64,
+    },
     TickPrice {
         req_id: i32,
         tick_type: i32,
@@ -118,6 +122,19 @@ pub fn decode_message(payload: &[u8]) -> Result<Incoming, WireError> {
             Ok(Incoming::ManagedAccounts(accounts))
         }
         17 => decode_historical_data(&mut c),
+        46 => {
+            let _version = c.i32("tick_string.version")?;
+            let req_id = c.i32("tick_string.req_id")?;
+            let kind = c.i32("tick_string.kind")?;
+            if matches!(kind, 45 | 88)
+                && let Ok(seconds) = c.string().parse::<i64>()
+                && seconds > 0
+                && let Some(ms) = seconds.checked_mul(1000)
+            {
+                return Ok(Incoming::LastTimestamp { req_id, ms });
+            }
+            Ok(Incoming::Unknown(msg_id))
+        }
         49 => {
             let _version = c.i32("current_time.version")?;
             Ok(Incoming::CurrentTime(c.i64("current_time.epoch")?))
@@ -629,7 +646,5 @@ impl<'a> Cursor<'a> {
 
 /// IBKR encodes unset floating-point fields as `f64::MAX` (`1.7976931348623157E308`) or `i32::MAX`.
 fn is_ibkr_unset_sentinel(raw: &str) -> bool {
-    raw.starts_with("1.7976931348623157E308")
-        || raw == "2147483647"
-        || raw == "9223372036854775807"
+    raw.starts_with("1.7976931348623157E308") || raw == "2147483647" || raw == "9223372036854775807"
 }

@@ -810,6 +810,26 @@ impl TradingBackend for BrokerBackend {
         }
     }
 
+    fn chart_quote(&self, market: &MarketRef) -> Option<QuoteView> {
+        let product = self.product(market)?;
+        // Only the displayed quote uses the chart feed. Order checks still
+        // request their own quote through the broker runtime.
+        if matches!(
+            self.id(),
+            crate::trading::ibkr::ID | crate::trading::ibkr::PAPER_ID
+        ) && let Some(tick) = crate::service::ibkr_quote(product.as_str())
+            && (tick.bid.is_some() || tick.ask.is_some())
+        {
+            let decimal = |v| Decimal::try_from(v).ok();
+            return Some(QuoteView {
+                bid: tick.bid.and_then(decimal),
+                ask: tick.ask.and_then(decimal),
+                last: tick.last.and_then(decimal),
+            });
+        }
+        self.quote(market)
+    }
+
     fn quote(&self, market: &MarketRef) -> Option<QuoteView> {
         let product = self.product(market)?;
         self.host.want_quote(self.id(), &product);
